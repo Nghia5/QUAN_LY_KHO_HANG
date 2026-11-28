@@ -67,6 +67,9 @@ public sealed class AuthService(
             .Distinct()
             .ToList();
 
+        var roleCodes = activeRoles.Select(r => r.Code).Distinct().ToList();
+        var warehousePermissions = await userRepository.GetWarehousePermissionsAsync(userId, cancellationToken);
+
         return new CurrentUserProfileResponse(
             user.Id,
             user.Username,
@@ -76,6 +79,11 @@ public sealed class AuthService(
             user.AvatarUrl,
             user.IsActive,
             roles,
-            permissions);
+            permissions)
+        {
+            IsAdmin = user.IsActive && roleCodes.Contains("ADMIN", StringComparer.OrdinalIgnoreCase),
+            RoleCodes = roleCodes,
+            WarehousePermissions = warehousePermissions
+        };
     }
 }

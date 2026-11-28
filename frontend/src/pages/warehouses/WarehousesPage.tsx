@@ -3,9 +3,12 @@ import { Table, Button, Space, Input, Tag, Form, Popconfirm, App, Modal } from '
 import { PlusOutlined, ReloadOutlined } from '@ant-design/icons';
 import type { WarehouseResponse } from '../../types';
 import { warehousesApi } from '../../api/services';
+import { useAuth } from '../../contexts/AuthContext';
+import { P } from '../../constants/permissions';
 
 export default function WarehousesPage() {
   const { message, modal } = App.useApp();
+  const { isAdmin, hasPermission } = useAuth();
   const [data, setData] = useState<WarehouseResponse[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(false);
@@ -162,6 +165,7 @@ export default function WarehousesPage() {
       width: 220,
       render: (_: any, r: WarehouseResponse) => (
         <Space>
+          {hasPermission(P.WarehouseUpdate, r.id) && <>
           <Button
             size="small"
             onClick={() => {
@@ -175,7 +179,8 @@ export default function WarehousesPage() {
           <Button size="small" onClick={() => handleToggleActive(r)}>
             {r.isActive ? 'Vô hiệu' : 'Kích hoạt'}
           </Button>
-          <Popconfirm
+          </>}
+          {hasPermission(P.WarehouseDelete, r.id) && <Popconfirm
             title={`Bạn có chắc chắn muốn xóa kho "${r.name}"?`}
             onConfirm={() => handleDelete(r)}
             okText="Xóa"
@@ -184,7 +189,7 @@ export default function WarehousesPage() {
             <Button size="small" danger>
               Xóa
             </Button>
-          </Popconfirm>
+          </Popconfirm>}
         </Space>
       ),
     },
@@ -202,6 +207,7 @@ export default function WarehousesPage() {
           />
           <Button icon={<ReloadOutlined />} onClick={fetchData} />
         </Space>
+        {isAdmin && (
         <Button
           type="primary"
           icon={<PlusOutlined />}
@@ -213,6 +219,7 @@ export default function WarehousesPage() {
         >
           Thêm kho
         </Button>
+        )}
       </div>
       <Table
         rowKey="id"

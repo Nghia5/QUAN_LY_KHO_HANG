@@ -1,11 +1,15 @@
 import { useEffect, useState } from 'react';
-import { Table, Button, Space, Input, Tag, Modal, Form, Select, Popconfirm, App } from 'antd';
-import { PlusOutlined, ReloadOutlined } from '@ant-design/icons';
+import { Table, Button, Space, Input, Tag, Modal, Form, Select, Popconfirm, App, Avatar } from 'antd';
+import { PlusOutlined, ReloadOutlined, UserOutlined } from '@ant-design/icons';
 import type { UserResponse, RoleSummary } from '../../types';
 import { usersApi, rolesApi } from '../../api/services';
+import { useNavigate } from 'react-router-dom';
+import ImageInput from '../../components/ImageInput';
+import { imageSrc } from '../../utils/image';
 
 export default function UsersPage() {
   const { message } = App.useApp();
+  const navigate = useNavigate();
   const [data, setData] = useState<UserResponse[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(false);
@@ -34,18 +38,52 @@ export default function UsersPage() {
   const handleSave = async (values: any) => {
     try {
       if (editingUser) {
-        await usersApi.update(editingUser.id, values);
+        await usersApi.update(editingUser.id, { ...values, avatarUrl: values.avatarUrl || undefined });
         message.success('Cập nhật thành công');
       } else {
-        await usersApi.create(values);
+        await usersApi.create({ ...values, avatarUrl: values.avatarUrl || undefined });
         message.success('Tạo người dùng thành công');
       }
       setModalOpen(false); form.resetFields(); setEditingUser(null); fetchData();
-    } catch (err: any) { message.error(err.response?.data?.message || 'Lỗi'); }
+    } catch (err: any) {
+      const body = err.response?.data;
+      // ASP.NET validation ProblemDetails: { errors: { Password: ["..."], ... } } → show on the fields.
+      if (body?.errors && typeof body.errors === 'object') {
+        const known = ['username', 'fullName', 'email', 'password', 'phoneNumber', 'roleIds'];
+        const fields: { name: string; errors: string[] }[] = [];
+        const other: string[] = [];
+        for (const [key, msgs] of Object.entries(body.errors as Record<string, string[]>)) {
+          const name = key.charAt(0).toLowerCase() + key.slice(1);
+          if (known.includes(name)) fields.push({ name, errors: msgs });
+          else other.push(...msgs);
+        }
+        form.setFields(fields);
+        message.error(other[0] || 'Dữ liệu không hợp lệ, vui lòng kiểm tra lại các trường');
+      } else {
+        message.error(body?.message || body?.detail || body?.title || 'Lỗi');
+      }
+    }
+  };
+
+  // Edit: load the user's current system roles, so saving does not require picking them again.
+  const openEdit = async (record: UserResponse) => {
+    setEditingUser(record);
+    form.setFieldsValue({ ...record, roleIds: [] });
+    setModalOpen(true);
+    try {
+      const { data } = await usersApi.detail(record.id);
+      form.setFieldsValue({ roleIds: data.roles.map(r => r.id), avatarUrl: data.avatarUrl ?? null });
+    } catch { /* the form stays usable; roles must then be picked */ }
   };
 
   const columns = [
     { title: 'ID', dataIndex: 'id', width: 60 },
+    {
+      title: 'Hình ảnh', dataIndex: 'avatarUrl', width: 80,
+      render: (url: string | undefined, r: UserResponse) => (
+        <Avatar size={44} src={imageSrc(url)} icon={<UserOutlined />}>{r.fullName?.[0]}</Avatar>
+      ),
+    },
     { title: 'Username', dataIndex: 'username' },
     { title: 'Họ tên', dataIndex: 'fullName' },
     { title: 'Email', dataIndex: 'email' },
@@ -54,7 +92,8 @@ export default function UsersPage() {
     {
       title: 'Thao tác', render: (_: any, record: UserResponse) => (
         <Space>
-          <Button size="small" onClick={() => { setEditingUser(record); form.setFieldsValue({ ...record, roleIds: [] }); setModalOpen(true); }}>Sửa</Button>
+          <Button size="small" onClick={() => openEdit(record)}>Sửa</Button>
+          <Button size="small" onClick={() => navigate(`/permissions?user=${record.id}`)}>Phân quyền</Button>
           <Popconfirm title="Xác nhận xóa?" onConfirm={async () => { await usersApi.delete(record.id); message.success('Đã xóa'); fetchData(); }}>
             <Button size="small" danger>Xóa</Button>
           </Popconfirm>
@@ -79,11 +118,22 @@ export default function UsersPage() {
       <Modal title={editingUser ? 'Sửa người dùng' : 'Thêm người dùng'} open={modalOpen}
         onCancel={() => { setModalOpen(false); setEditingUser(null); }} onOk={() => form.submit()} okText="Lưu">
         <Form form={form} layout="vertical" onFinish={handleSave}>
-          {!editingUser && <Form.Item name="username" label="Username" rules={[{ required: true }]}><Input /></Form.Item>}
+          <Form.Item name="avatarUrl" label="Ảnh đại diện"><ImageInput /></Form.Item>
+          {!editingUser && <Form.Item name="username" label="Username" rules={[
+            { required: true, message: 'Nhập username' },
+            { min: 3, max: 50, message: 'Username dài 3–50 ký tự' },
+            { pattern: /^[A-Za-z0-9][A-Za-z0-9._-]*$/, message: 'Chỉ gồm chữ không dấu, số, dấu . _ - và bắt đầu bằng chữ/số' },
+          ]}><Input /></Form.Item>}
           <Form.Item name="fullName" label="Họ tên" rules={[{ required: true }]}><Input /></Form.Item>
           <Form.Item name="email" label="Email" rules={[{ required: true, type: 'email' }]}><Input /></Form.Item>
-          {!editingUser && <Form.Item name="password" label="Mật khẩu" rules={[{ required: true, min: 8 }]}><Input.Password /></Form.Item>}
-          <Form.Item name="phoneNumber" label="SĐT"><Input /></Form.Item>
+          {!editingUser && <Form.Item name="password" label="Mật khẩu" rules={[
+            { required: true, message: 'Nhập mật khẩu' },
+            { min: 8, max: 100, message: 'Mật khẩu dài 8–100 ký tự' },
+            { pattern: /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[\W_]).+$/, message: 'Phải có chữ hoa, chữ thường, số và ký tự đặc biệt (vd: Abc@1234)' },
+          ]}><Input.Password /></Form.Item>}
+          <Form.Item name="phoneNumber" label="SĐT" rules={[
+            { pattern: /^\+?[0-9]{9,15}$/, message: 'SĐT gồm 9–15 chữ số, có thể bắt đầu bằng +' },
+          ]}><Input /></Form.Item>
           <Form.Item name="roleIds" label="Vai trò" rules={[{ required: true }]}>
             <Select mode="multiple" placeholder="Chọn vai trò">{roles.map(r => <Select.Option key={r.id} value={r.id}>{r.name}</Select.Option>)}</Select>
           </Form.Item>
@@ -92,3 +142,4 @@ export default function UsersPage() {
     </div>
   );
 }
+

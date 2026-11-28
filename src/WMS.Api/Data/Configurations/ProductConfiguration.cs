@@ -38,6 +38,9 @@ public sealed class ProductConfiguration : IEntityTypeConfiguration<Product>
         builder.Property(product => product.IsActive)
             .HasDefaultValue(true);
 
+        builder.Property(product => product.ImageUrl)
+            .HasMaxLength(500);
+
         builder.HasIndex(product => product.SupplierId);
 
         builder.HasOne(product => product.Supplier)

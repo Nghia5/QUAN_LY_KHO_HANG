@@ -7,19 +7,21 @@ export default function DashboardPage() {
   const [stats, setStats] = useState({ warehouses: 0, products: 0, lowStock: 0, outOfStock: 0 });
 
   useEffect(() => {
-    Promise.all([
+    // allSettled: an account without access to one of the lists still sees the other figures.
+    Promise.allSettled([
       warehousesApi.list({ pageSize: 1 }),
       inventoryApi.list({ pageSize: 1 }),
       inventoryApi.list({ pageSize: 1, stockStatus: 2 }),
       inventoryApi.list({ pageSize: 1, stockStatus: 3 }),
     ]).then(([w, i, low, out]) => {
+      const count = (r: PromiseSettledResult<{ data: { totalCount: number } }>) => r.status === 'fulfilled' ? r.value.data.totalCount : 0;
       setStats({
-        warehouses: w.data.totalCount,
-        products: i.data.totalCount,
-        lowStock: low.data.totalCount,
-        outOfStock: out.data.totalCount,
+        warehouses: count(w),
+        products: count(i),
+        lowStock: count(low),
+        outOfStock: count(out),
       });
-    }).catch(() => {});
+    });
   }, []);
 
   return (

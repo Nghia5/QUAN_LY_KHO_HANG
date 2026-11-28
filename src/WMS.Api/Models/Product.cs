@@ -22,4 +22,7 @@ public sealed class Product
     public int? SupplierId { get; set; }
 
     public SupplierModel? Supplier { get; set; }
+
+    /// <summary>Product picture URL (e.g. /api/files/{id}/image); null = none.</summary>
+    public string? ImageUrl { get; set; }
 }

@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
-import { Table, Button, Input, Tag, Modal, Form, Select, App } from 'antd';
+import { Table, Button, Input, Tag, Modal, Form, Switch, Tooltip, App } from 'antd';
 import { PlusOutlined, ReloadOutlined } from '@ant-design/icons';
 import type { RoleResponse, PermissionResponse } from '../../types';
 import { rolesApi } from '../../api/services';
+import PermissionMatrix from '../../components/PermissionMatrix';
+import { permissionLabel } from '../../constants/permissions';
 
 export default function RolesPage() {
   const { message } = App.useApp();
@@ -23,20 +25,20 @@ export default function RolesPage() {
 
   const handleSave = async (values: any) => {
     try {
-      if (editing) { await rolesApi.update(editing.id, { ...values, isActive: true }); }
-      else { await rolesApi.create(values); }
+      if (editing) { await rolesApi.update(editing.id, { ...values, isActive: values.isActive ?? true, permissionIds: values.permissionIds ?? [] }); }
+      else { await rolesApi.create({ ...values, permissionIds: values.permissionIds ?? [] }); }
       message.success('Thành công'); setModalOpen(false); form.resetFields(); setEditing(null); fetchData();
     } catch (err: any) { message.error(err.response?.data?.message || 'Lỗi'); }
   };
 
-  const permGroups = [...new Set(permissions.map(p => p.group))];
+
 
   const columns = [
     { title: 'ID', dataIndex: 'id', width: 60 },
     { title: 'Mã', dataIndex: 'code' },
     { title: 'Tên', dataIndex: 'name' },
     { title: 'Mô tả', dataIndex: 'description' },
-    { title: 'Quyền', dataIndex: 'permissions', render: (ps: PermissionResponse[]) => ps?.length || 0 },
+    { title: 'Quyền', dataIndex: 'permissions', render: (ps: PermissionResponse[]) => <Tooltip title={ps?.map(p => permissionLabel(p.code)).join(', ')}><Tag>{ps?.length || 0} quyền</Tag></Tooltip> },
     { title: 'Trạng thái', dataIndex: 'isActive', render: (v: boolean) => <Tag color={v ? 'green' : 'red'}>{v ? 'Hoạt động' : 'Vô hiệu'}</Tag> },
     {
       title: 'Thao tác', render: (_: any, r: RoleResponse) => (
@@ -52,15 +54,22 @@ export default function RolesPage() {
         <Button type="primary" icon={<PlusOutlined />} onClick={() => { setEditing(null); form.resetFields(); setModalOpen(true); }}>Thêm vai trò</Button>
       </div>
       <Table rowKey="id" columns={columns} dataSource={data} loading={loading} pagination={false} />
-      <Modal title={editing ? 'Sửa vai trò' : 'Thêm vai trò'} open={modalOpen} onCancel={() => { setModalOpen(false); setEditing(null); }} onOk={() => form.submit()} okText="Lưu" width={600}>
+      <Modal title={editing ? 'Sửa vai trò' : 'Thêm vai trò'} open={modalOpen} onCancel={() => { setModalOpen(false); setEditing(null); }} onOk={() => form.submit()} okText="Lưu" width={860}>
         <Form form={form} layout="vertical" onFinish={handleSave}>
           {!editing && <Form.Item name="code" label="Mã vai trò" rules={[{ required: true }]}><Input /></Form.Item>}
           <Form.Item name="name" label="Tên vai trò" rules={[{ required: true }]}><Input /></Form.Item>
           <Form.Item name="description" label="Mô tả"><Input.TextArea rows={2} /></Form.Item>
-          <Form.Item name="permissionIds" label="Quyền hạn">
-            <Select mode="multiple" placeholder="Chọn quyền" optionFilterProp="label"
-              options={permGroups.map(g => ({ label: g, options: permissions.filter(p => p.group === g).map(p => ({ label: `${p.code} — ${p.description || ''}`, value: p.id })) }))} />
-          </Form.Item>
+          {editing && editing.code !== 'ADMIN' && (
+            <Form.Item name="isActive" label="Hoạt động" valuePropName="checked"><Switch /></Form.Item>
+          )}
+          {editing?.code === 'ADMIN'
+            ? <Tag color="gold">ADMIN luôn có toàn quyền, không cần chọn quyền.</Tag>
+            : (
+              <Form.Item name="permissionIds" label="Quyền hạn"
+                extra="Quyền 'Theo kho' chỉ có hiệu lực khi vai trò được gán cho người dùng tại kho (trang Phân quyền).">
+                <PermissionMatrix permissions={permissions} />
+              </Form.Item>
+            )}
         </Form>
       </Modal>
     </div>

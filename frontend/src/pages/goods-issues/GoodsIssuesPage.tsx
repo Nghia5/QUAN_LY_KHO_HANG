@@ -14,6 +14,8 @@ import type {
 import {
   goodsIssuesApi, warehousesApi, productsApi, locationsApi, extractItems
 } from '../../api/services';
+import { Can } from '../../components/Access';
+import { P } from '../../constants/permissions';
 import { StatusTag, DocumentActions } from '../../components/DocumentActions';
 import { DocumentAttachments } from '../../components/DocumentAttachments';
 import { exportToCsv, printDocument } from '../../utils/exportReceipt';
@@ -251,6 +253,7 @@ export default function GoodsIssuesPage() {
         extra={
           <Space>
             <Button icon={<ReloadOutlined />} onClick={fetchData} />
+            <Can rule={{ any: [P.GoodsIssueCreate] }}>
             <Button
               type="primary"
               icon={<PlusOutlined />}
@@ -264,6 +267,7 @@ export default function GoodsIssuesPage() {
             >
               Tạo phiếu xuất mới
             </Button>
+            </Can>
           </Space>
         }
         style={{ marginBottom: 16 }}

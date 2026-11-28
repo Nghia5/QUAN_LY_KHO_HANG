@@ -15,7 +15,8 @@ namespace WMS.Api.Data;
 /// <item>every product is stocked in 3–8 warehouses at random bins, each opening stock
 ///       written as an Inventory row plus a Receipt stock movement (ReferenceType OPENING_BALANCE).</item>
 /// </list>
-/// Also 50 suppliers, each the main supplier (Products.SupplierId) of ~20 products of its category.
+/// Also 50 suppliers, each the main supplier (Products.SupplierId) of ~20 products of its category,
+/// and batches (lô / hạn dùng) for products of the lot-tracked categories, see <see cref="SeedBatchesAsync"/>.
 /// Idempotent: each part is skipped when its data already exists. Deterministic (fixed random seed).
 /// </summary>
 public static class SampleDataSeeder
@@ -72,6 +73,171 @@ public static class SampleDataSeeder
         }
 
         await SeedSuppliersAsync(db, log, cancellationToken);
+        await SeedBatchesAsync(db, log, cancellationToken);
+    }
+
+    public const string BatchSampleNote = "Lô mẫu (dữ liệu mẫu)";
+
+    /// <summary>Lot-tracked categories: shelf life in days (null = lot without expiry date).</summary>
+    private static readonly Dictionary<string, (int MinDays, int MaxDays)?> BatchCategories = new()
+    {
+        ["Thực phẩm"] = (180, 540),
+        ["Mỹ phẩm"] = (730, 1095),
+        ["Vật liệu xây dựng"] = (90, 365),
+        ["Phụ tùng ô tô"] = (1095, 1825),
+        ["Điện tử"] = null
+    };
+
+    /// <summary>
+    /// 3–5 batches per sample product of the lot-tracked categories (food, cosmetics, building
+    /// materials, auto parts with expiry dates; electronics with manufacture date only). Expiry dates
+    /// are relative to the seeding day: ~10% expired, ~15% within 30 days, the rest valid, so that
+    /// expiry alerts and FEFO picking have data. Each existing inventory row of such a product
+    /// receives 1–3 of these lots as new opening stock: Inventory.Quantity grows and one Receipt
+    /// movement per lot (with BatchId, ReferenceType OPENING_BALANCE) is written, keeping the ledger
+    /// consistent. The stock seeded earlier stays as stock without lot. The last batch of every 8th
+    /// product is registered without any stock (so it can be deleted).
+    /// Idempotent: skipped when sample batches already exist.
+    /// </summary>
+    private static async Task SeedBatchesAsync(WmsDbContext db, ILogger log, CancellationToken cancellationToken)
+    {
+        if (await db.Set<Batch>().AnyAsync(b => b.Note == BatchSampleNote, cancellationToken))
+        {
+            log.LogWarning("Sample batches already present; skipping them.");
+            return;
+        }
+
+        var categories = BatchCategories.Keys.ToList();
+        var products = await db.Products
+            .Where(p => p.Sku.StartsWith("PRD-") && categories.Contains(p.Category))
+            .OrderBy(p => p.Id)
+            .Select(p => new { p.Id, p.Category })
+            .ToListAsync(cancellationToken);
+        if (products.Count == 0)
+        {
+            log.LogWarning("No sample products found; skipping sample batches.");
+            return;
+        }
+
+        var random = new Random(20261129);
+        var now = DateTime.UtcNow;
+        var today = DateOnly.FromDateTime(now);
+        db.ChangeTracker.AutoDetectChangesEnabled = true;
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+
+        // ---- Batches ------------------------------------------------------------------------------
+        var batchesByProduct = new Dictionary<int, List<Batch>>();
+        foreach (var product in products)
+        {
+            var shelfLife = BatchCategories[product.Category];
+            var count = random.Next(3, 6);
+            var list = new List<Batch>(count);
+            for (var k = 1; k <= count; k++)
+            {
+                DateOnly manufacture;
+                DateOnly? expiry = null;
+                if (shelfLife is { } life)
+                {
+                    var days = random.Next(life.MinDays, life.MaxDays + 1);
+                    var roll = random.NextDouble();
+                    var expiryDate = roll < 0.10
+                        ? today.AddDays(-random.Next(1, 61))    // expired
+                        : roll < 0.25
+                            ? today.AddDays(random.Next(0, 30)) // near expiry (default window: 30 days)
+                            : today.AddDays(random.Next(31, days));
+                    manufacture = expiryDate.AddDays(-days);
+                    expiry = expiryDate;
+                }
+                else
+                {
+                    manufacture = today.AddDays(-random.Next(15, 720));
+                }
+
+                list.Add(new Batch
+                {
+                    ProductId = product.Id,
+                    BatchCode = $"LO{manufacture:yyMMdd}-{k:D2}",
+                    ManufactureDate = manufacture,
+                    ExpiryDate = expiry,
+                    Note = BatchSampleNote,
+                    CreatedAt = now
+                });
+            }
+
+            batchesByProduct[product.Id] = list;
+            db.Set<Batch>().AddRange(list);
+        }
+
+        await db.SaveChangesAsync(cancellationToken);
+
+        // ---- Lot stock on the existing inventory rows ------------------------------------------------
+        var productIds = products.Select(p => p.Id).ToList();
+        var inventories = await db.Set<Inventory>()
+            .Where(i => productIds.Contains(i.ProductId))
+            .OrderBy(i => i.Id)
+            .ToListAsync(cancellationToken);
+        var managerByWarehouse = await db.Set<Warehouse>()
+            .ToDictionaryAsync(w => w.Id, w => w.ManagerId, cancellationToken);
+
+        var unstocked = products
+            .Where((_, index) => index % 8 == 0)
+            .Select(p => batchesByProduct[p.Id][^1])
+            .ToHashSet();
+
+        var lotCount = 0;
+        foreach (var inventory in inventories)
+        {
+            var candidates = batchesByProduct[inventory.ProductId].Where(b => !unstocked.Contains(b)).ToList();
+            var take = random.Next(1, Math.Min(3, candidates.Count) + 1);
+            foreach (var batch in candidates.OrderBy(_ => random.Next()).Take(take))
+            {
+                var quantity = (decimal)random.Next(10, 301);
+                var before = inventory.Quantity;
+                inventory.Quantity = before + quantity;
+                inventory.UpdatedAt = now;
+
+                db.Set<InventoryLot>().Add(new InventoryLot
+                {
+                    InventoryId = inventory.Id,
+                    BatchId = batch.Id,
+                    ProductId = inventory.ProductId,
+                    Quantity = quantity,
+                    UpdatedAt = now
+                });
+
+                lotCount++;
+                db.Set<StockMovement>().Add(new StockMovement
+                {
+                    InventoryId = inventory.Id,
+                    ProductId = inventory.ProductId,
+                    WarehouseId = inventory.WarehouseId,
+                    LocationId = inventory.LocationId,
+                    BatchId = batch.Id,
+                    MovementType = MovementType.Receipt,
+                    Quantity = quantity,
+                    QuantityBefore = before,
+                    QuantityAfter = before + quantity,
+                    ReferenceType = ReferenceType,
+                    ReferenceNo = $"OBL-{lotCount:D6}",
+                    Note = $"Tồn đầu kỳ lô {batch.BatchCode} (dữ liệu mẫu)",
+                    CreatedBy = managerByWarehouse.GetValueOrDefault(inventory.WarehouseId),
+                    CreatedAt = now
+                });
+            }
+        }
+
+        await db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+
+        var batches = batchesByProduct.Values.SelectMany(b => b).ToList();
+        log.LogInformation(
+            "Seeded {Batches} batches for {Products} products ({Expired} expired, {Near} expiring within 30 days, {NoExpiry} without expiry, {Unstocked} without stock) and {Lots} lot stock rows.",
+            batches.Count, products.Count,
+            batches.Count(b => b.ExpiryDate < today),
+            batches.Count(b => b.ExpiryDate >= today && b.ExpiryDate < today.AddDays(30)),
+            batches.Count(b => b.ExpiryDate is null),
+            unstocked.Count,
+            lotCount);
     }
 
     /// <summary>

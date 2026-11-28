@@ -8,6 +8,8 @@ import {
 } from '@ant-design/icons';
 import type { WarehouseResponse, LocationResponse, LocationTreeNode, LocationType } from '../../types';
 import { warehousesApi, locationsApi, extractItems } from '../../api/services';
+import { useAuth } from '../../contexts/AuthContext';
+import { P } from '../../constants/permissions';
 
 const LOCATION_TYPES: { value: LocationType; label: string; color: string; level: number }[] = [
   { value: 'Zone', label: 'Zone (Khu vực)', color: 'blue', level: 1 },
@@ -17,8 +19,11 @@ const LOCATION_TYPES: { value: LocationType; label: string; color: string; level
 ];
 
 export default function LocationsPage() {
+  const { hasPermission } = useAuth();
   const [warehouses, setWarehouses] = useState<WarehouseResponse[]>([]);
   const [selectedWarehouseId, setSelectedWarehouseId] = useState<number | null>(null);
+  const canCreate = !!selectedWarehouseId && hasPermission(P.LocationCreate, selectedWarehouseId);
+  const canDelete = !!selectedWarehouseId && hasPermission(P.LocationDelete, selectedWarehouseId);
 
   const [locations, setLocations] = useState<LocationResponse[]>([]);
   const [treeData, setTreeData] = useState<LocationTreeNode[]>([]);
@@ -141,14 +146,14 @@ export default function LocationsPage() {
       title: 'Thao tác',
       render: (_: any, r: LocationResponse) => (
         <Space size="small">
-          <Popconfirm
+          {canDelete && <Popconfirm
             title="Xác nhận xóa vị trí này?"
             okText="Xóa"
             cancelText="Hủy"
             onConfirm={() => handleDelete(r.id)}
           >
             <Button size="small" danger icon={<DeleteOutlined />} />
-          </Popconfirm>
+          </Popconfirm>}
         </Space>
       )
     }
@@ -171,7 +176,8 @@ export default function LocationsPage() {
             <Button
               type="primary"
               icon={<PlusOutlined />}
-              disabled={!selectedWarehouseId}
+              disabled={!canCreate}
+              title={selectedWarehouseId && !canCreate ? 'Bạn không có quyền tạo vị trí ở kho này' : undefined}
               onClick={() => {
                 form.resetFields();
                 form.setFieldsValue({ type: 'Zone' });

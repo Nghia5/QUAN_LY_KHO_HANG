@@ -25,6 +25,10 @@ public sealed record CreateProductRequest
     [Range(1, int.MaxValue)]
     public int? SupplierId { get; init; }
 
+    /// <summary>Product picture URL; null or empty = no picture.</summary>
+    [StringLength(500)]
+    public string? ImageUrl { get; init; }
+
     [MoneyAmount]
     public decimal SalePrice { get; init; }
 

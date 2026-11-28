@@ -16,5 +16,8 @@ public interface IFileStorageService
 
     Task<FileDownloadInfo> GetFileDownloadAsync(Guid fileId, int userId, CancellationToken cancellationToken);
 
+    /// <summary>Opens an uploaded picture (avatar / product image) for anonymous display; null when the file is not a picture.</summary>
+    Task<FileDownloadInfo?> GetPublicImageAsync(Guid fileId, CancellationToken cancellationToken);
+
     Task DeleteFileAsync(Guid fileId, int userId, CancellationToken cancellationToken);
 }

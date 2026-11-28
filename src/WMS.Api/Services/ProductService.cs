@@ -46,7 +46,8 @@ public sealed class ProductService(WmsDbContext dbContext) : IProductService
             UnitOfMeasure = request.UnitOfMeasure.Trim(),
             SalePrice = request.SalePrice,
             IsActive = request.IsActive,
-            SupplierId = request.SupplierId
+            SupplierId = request.SupplierId,
+            ImageUrl = string.IsNullOrWhiteSpace(request.ImageUrl) ? null : request.ImageUrl.Trim()
         };
 
         dbContext.Products.Add(product);
@@ -78,6 +79,7 @@ public sealed class ProductService(WmsDbContext dbContext) : IProductService
         product.SalePrice = request.SalePrice;
         product.IsActive = request.IsActive;
         product.SupplierId = request.SupplierId;
+        product.ImageUrl = string.IsNullOrWhiteSpace(request.ImageUrl) ? null : request.ImageUrl.Trim();
 
         await SaveChangesAsync(cancellationToken);
 
@@ -157,5 +159,6 @@ public sealed class ProductService(WmsDbContext dbContext) : IProductService
             product.IsActive,
             product.SupplierId,
             product.Supplier == null ? null : product.Supplier.Code,
-            product.Supplier == null ? null : product.Supplier.Name);
+            product.Supplier == null ? null : product.Supplier.Name,
+            product.ImageUrl);
 }

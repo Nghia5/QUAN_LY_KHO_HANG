@@ -39,6 +39,16 @@ public sealed class AuthController(IAuthService authService, IUserService userSe
     public async Task<ActionResult<CurrentUserProfileResponse>> Me(CancellationToken cancellationToken) =>
         Ok(await authService.GetCurrentUserProfileAsync(cancellationToken));
 
+    /// <summary>The signed-in user updates their own name, phone and avatar; returns the refreshed profile.</summary>
+    [HttpPut("~/api/users/me")]
+    public async Task<ActionResult<CurrentUserProfileResponse>> UpdateMyProfile(
+        UpdateMyProfileRequest request, CancellationToken cancellationToken)
+    {
+        var userId = currentUser.UserId ?? throw new UnauthorizedException();
+        await userService.UpdateProfileAsync(userId, request, cancellationToken);
+        return Ok(await authService.GetCurrentUserProfileAsync(cancellationToken));
+    }
+
     [HttpPut("~/api/users/me/password")]
     public async Task<IActionResult> ChangePassword(ChangePasswordRequest request, CancellationToken cancellationToken)
     {

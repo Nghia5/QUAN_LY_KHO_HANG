@@ -46,11 +46,6 @@ export default function LoginPage() {
             <Button type="primary" htmlType="submit" loading={loading} block>Đăng nhập</Button>
           </Form.Item>
         </Form>
-        <div style={{ textAlign: 'center', marginTop: 12 }}>
-          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            💡 Admin: <b>admin</b> / <b>Admin@123</b> · Quản lý kho: <b>manager01</b>…<b>manager30</b> · Nhân viên: <b>user031</b>…<b>user500</b> (mật khẩu <b>123456</b>)
-          </Typography.Text>
-        </div>
       </Card>
     </div>
   );

@@ -46,6 +46,30 @@ export interface CurrentUserProfile {
   isActive: boolean;
   roles: string[];
   permissions: string[];
+  isAdmin?: boolean;
+  roleCodes?: string[];
+  warehousePermissions?: WarehousePermissionGrant[];
+}
+
+export interface WarehousePermissionGrant {
+  warehouseId: number;
+  warehouseCode: string;
+  permissions: string[];
+}
+
+/** GET /users/{id}: roles come back as summaries (id/code/name), not names. */
+export interface UserDetail {
+  id: number;
+  username: string;
+  email: string;
+  fullName: string;
+  phoneNumber?: string;
+  avatarUrl?: string;
+  isActive: boolean;
+  createdAt: string;
+  roles: RoleSummary[];
+  permissions: string[];
+  warehouseRoles: UserWarehouseRole[];
 }
 
 /* ── Users ── */
@@ -131,6 +155,7 @@ export interface ProductResponse {
   supplierId?: number | null;
   supplierCode?: string | null;
   supplierName?: string | null;
+  imageUrl?: string | null;
 }
 
 export interface CreateProductRequest {
@@ -141,6 +166,8 @@ export interface CreateProductRequest {
   unitOfMeasure: string;
   salePrice: number;
   isActive?: boolean;
+  /** Picture URL; null = none. Always send it on update, or the picture is cleared. */
+  imageUrl?: string | null;
   /** Main supplier; null = none. Always send it on update, or the supplier is cleared. */
   supplierId?: number | null;
 }
@@ -723,3 +750,4 @@ export interface ExpiryAlertRow {
   daysToExpiry: number;
   status: number;
 }
+

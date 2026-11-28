@@ -13,6 +13,9 @@ public interface IUserService
 
     Task<UserResponse> UpdateAsync(int id, UpdateUserRequest request, CancellationToken cancellationToken);
 
+    /// <summary>Updates the caller's own name, phone and avatar.</summary>
+    Task UpdateProfileAsync(int id, UpdateMyProfileRequest request, CancellationToken cancellationToken);
+
     Task ChangePasswordAsync(int id, ChangePasswordRequest request, CancellationToken cancellationToken);
 
     Task AdminResetPasswordAsync(int id, AdminResetPasswordRequest request, CancellationToken cancellationToken);

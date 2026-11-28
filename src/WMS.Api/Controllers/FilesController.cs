@@ -42,6 +42,18 @@ public sealed class FilesController(IFileStorageService fileStorageService, ICur
         return File(file.Stream, "application/octet-stream", file.FileName);
     }
 
+    /// <summary>Serves an uploaded picture (avatar / product image) inline so &lt;img&gt; tags can show it.</summary>
+    [HttpGet("{id:guid}/image")]
+    [AllowAnonymous]
+    public async Task<IActionResult> Image(Guid id, CancellationToken cancellationToken)
+    {
+        var file = await fileStorageService.GetPublicImageAsync(id, cancellationToken);
+        if (file is null) return NotFound();
+        Response.Headers["X-Content-Type-Options"] = "nosniff";
+        Response.Headers.CacheControl = "public, max-age=86400";
+        return File(file.Stream, file.ContentType);
+    }
+
     [HttpGet("document/{documentType}/{documentId:int:min(1)}")]
     public async Task<ActionResult<IReadOnlyList<DocumentAttachmentResponse>>> ListDocumentAttachments(
         WarehouseDocumentType documentType, int documentId, CancellationToken cancellationToken) =>

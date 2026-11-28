@@ -3,9 +3,12 @@ import { Table, Button, Space, Input, Tag, Modal, Form, Switch, Popconfirm, App 
 import { PlusOutlined, ReloadOutlined } from '@ant-design/icons';
 import type { SupplierResponse } from '../../types';
 import { suppliersApi } from '../../api/services';
+import { useAuth } from '../../contexts/AuthContext';
+import { P } from '../../constants/permissions';
 
 export default function SuppliersPage() {
   const { message } = App.useApp();
+  const canManage = useAuth().hasGlobalPermission(P.SupplierManage);
   const [data, setData] = useState<SupplierResponse[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(false);
@@ -88,9 +91,9 @@ export default function SuppliersPage() {
           <Input.Search placeholder="Tìm kiếm..." allowClear onSearch={(v) => setParams(p => ({ ...p, keyword: v, page: 1 }))} style={{ width: 300 }} />
           <Button icon={<ReloadOutlined />} onClick={fetchData} />
         </Space>
-        <Button type="primary" icon={<PlusOutlined />} onClick={() => { setEditing(null); form.resetFields(); setModalOpen(true); }}>Thêm NCC</Button>
+        {canManage && <Button type="primary" icon={<PlusOutlined />} onClick={() => { setEditing(null); form.resetFields(); setModalOpen(true); }}>Thêm NCC</Button>}
       </div>
-      <Table rowKey="id" columns={columns} dataSource={data} loading={loading}
+      <Table rowKey="id" columns={canManage ? columns : columns.filter(c => c.title !== 'Thao tác')} dataSource={data} loading={loading}
         pagination={{ current: params.page, pageSize: params.pageSize, total, showSizeChanger: true, showTotal: (t) => `Tổng ${t}` }}
         onChange={(p) => setParams(prev => ({ ...prev, page: p.current || 1, pageSize: p.pageSize || 20 }))} />
       <Modal title={editing ? 'Sửa NCC' : 'Thêm NCC'} open={modalOpen} onCancel={() => { setModalOpen(false); setEditing(null); }} onOk={() => form.submit()} okText="Lưu">

@@ -85,4 +85,20 @@ public sealed record CurrentUserProfileResponse(
     string? AvatarUrl,
     bool IsActive,
     IReadOnlyList<string> Roles,
+    IReadOnlyList<string> Permissions)
+{
+    /// <summary>True when the account holds the active ADMIN role (full access).</summary>
+    public bool IsAdmin { get; init; }
+
+    /// <summary>Codes of the active system-wide roles (Roles holds their display names).</summary>
+    public IReadOnlyList<string> RoleCodes { get; init; } = [];
+
+    /// <summary>Permissions granted per warehouse through warehouse role assignments.</summary>
+    public IReadOnlyList<WarehousePermissionGrant> WarehousePermissions { get; init; } = [];
+}
+
+/// <summary>Permission codes the current user holds at one warehouse.</summary>
+public sealed record WarehousePermissionGrant(
+    int WarehouseId,
+    string WarehouseCode,
     IReadOnlyList<string> Permissions);

@@ -3,6 +3,7 @@ using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using WMS.Api.Common;
 using WMS.Api.Data;
+using WMS.Api.Dtos.Auth;
 using WMS.Api.Dtos.Common;
 using WMS.Api.Dtos.Roles;
 using WMS.Api.Dtos.Users;
@@ -27,6 +28,9 @@ public interface IUserRepository
     Task<bool> IsActiveAdminAsync(int userId, CancellationToken cancellationToken);
     Task<IReadOnlyList<string>> GetUserPermissionsAsync(int userId, CancellationToken cancellationToken);
     Task<IReadOnlyList<string>> GetUserRoleNamesAsync(int userId, CancellationToken cancellationToken);
+
+    /// <summary>Permission codes granted per warehouse through the user's active warehouse role assignments.</summary>
+    Task<IReadOnlyList<WarehousePermissionGrant>> GetWarehousePermissionsAsync(int userId, CancellationToken cancellationToken);
 
     /// <summary>Checks whether the given username is already taken.</summary>
     Task<bool> UsernameExistsAsync(string username, CancellationToken cancellationToken);
@@ -215,6 +219,22 @@ public sealed class UserRepository(WmsDbContext dbContext) : IUserRepository
             .Select(rp => rp.Permission.Code)
             .Distinct()
             .ToListAsync(cancellationToken);
+
+    public async Task<IReadOnlyList<WarehousePermissionGrant>> GetWarehousePermissionsAsync(int userId, CancellationToken cancellationToken)
+    {
+        var rows = await dbContext.Set<WarehouseRoleAssignment>()
+            .Where(a => a.UserId == userId && a.Role.IsActive)
+            .SelectMany(a => a.Role.RolePermissions, (a, rp) => new { a.WarehouseId, WarehouseCode = a.Warehouse.Code, Permission = rp.Permission.Code })
+            .Distinct()
+            .ToListAsync(cancellationToken);
+
+        return rows
+            .GroupBy(r => new { r.WarehouseId, r.WarehouseCode })
+            .OrderBy(g => g.Key.WarehouseId)
+            .Select(g => new WarehousePermissionGrant(
+                g.Key.WarehouseId, g.Key.WarehouseCode, g.Select(r => r.Permission).OrderBy(c => c).ToList()))
+            .ToList();
+    }
 
     public async Task<IReadOnlyList<string>> GetUserRoleNamesAsync(int userId, CancellationToken cancellationToken) =>
         await dbContext.UserRoles

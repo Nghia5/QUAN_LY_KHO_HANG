@@ -9,6 +9,8 @@ import {
 } from '@ant-design/icons';
 import type { InventoryResponse, WarehouseResponse } from '../../types';
 import { inventoryApi, warehousesApi, stockAdjustmentsApi, extractItems } from '../../api/services';
+import { Can } from '../../components/Access';
+import { P } from '../../constants/permissions';
 import axios from 'axios';
 
 const stockStatusMap: Record<number, { text: string; color: string }> = {
@@ -202,6 +204,7 @@ export default function InventoryPage() {
               message={
                 <Space>
                   <span>Đã chọn <b>{selectedRowKeys.length}</b> dòng:</span>
+                  <Can rule={{ any: [P.StockAdjustmentCreate] }}>
                   <Button
                     size="small"
                     type="primary"
@@ -213,6 +216,7 @@ export default function InventoryPage() {
                   >
                     Tạo phiếu điều chỉnh hàng loạt
                   </Button>
+                  </Can>
                   <Button
                     size="small"
                     icon={<ThunderboltOutlined />}

@@ -482,3 +482,7 @@ $RECYCLE.BIN/
 *.swp
 # Local development settings may contain secrets.
 src/WMS.Api/appsettings.Development.json
+
+# Local storage uploads
+src/WMS.Api/storage/uploads/
+

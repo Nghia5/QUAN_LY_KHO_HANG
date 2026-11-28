@@ -6,14 +6,18 @@ import {
   TeamOutlined, SafetyOutlined, ImportOutlined, ExportOutlined,
   SyncOutlined, FileSearchOutlined, ToolOutlined, ExperimentOutlined,
   LogoutOutlined, SettingOutlined, MenuFoldOutlined, MenuUnfoldOutlined,
-  ApartmentOutlined, ThunderboltOutlined, FileTextOutlined,
+  ApartmentOutlined, ThunderboltOutlined, FileTextOutlined, KeyOutlined,
 } from '@ant-design/icons';
 import { Outlet, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
+import { ROUTE_ACCESS } from '../constants/permissions';
+import { imageSrc } from '../utils/image';
+
+type MenuEntry = { key: string; icon: React.ReactNode; label: string; children?: MenuEntry[] };
 
 const { Header, Sider, Content } = Layout;
 
-const menuItems = [
+const menuItems: MenuEntry[] = [
   { key: '/', icon: <DashboardOutlined />, label: 'Dashboard' },
   {
     key: 'master', icon: <AppstoreOutlined />, label: 'Danh mục',
@@ -58,6 +62,7 @@ const menuItems = [
     children: [
       { key: '/users', icon: <UserOutlined />, label: 'Người dùng' },
       { key: '/roles', icon: <SafetyOutlined />, label: 'Vai trò' },
+      { key: '/permissions', icon: <KeyOutlined />, label: 'Phân quyền' },
       { key: '/files', icon: <FileTextOutlined />, label: 'Quản lý tệp tin' },
     ],
   },
@@ -67,8 +72,15 @@ export default function AppLayout() {
   const [collapsed, setCollapsed] = useState(false);
   const navigate = useNavigate();
   const location = useLocation();
-  const { user, logout } = useAuth();
+  const { user, logout, canAccess } = useAuth();
   const { token: themeToken } = theme.useToken();
+
+  // Only the pages the account may open; groups left without any page are dropped.
+  const visibleMenu = menuItems
+    .map(item => item.children
+      ? { ...item, children: item.children.filter(c => canAccess(ROUTE_ACCESS[c.key] ?? 'admin')) }
+      : item)
+    .filter(item => item.children ? item.children.length > 0 : canAccess(ROUTE_ACCESS[item.key] ?? 'admin'));
 
   const userMenu = {
     items: [
@@ -78,6 +90,7 @@ export default function AppLayout() {
     ],
     onClick: ({ key }: { key: string }) => {
       if (key === 'logout') { logout(); navigate('/login'); }
+      if (key === 'profile') navigate('/profile');
     },
   };
 
@@ -94,7 +107,7 @@ export default function AppLayout() {
           mode="inline"
           selectedKeys={[location.pathname]}
           defaultOpenKeys={['master', 'warehouse', 'operations', 'reports', 'automation', 'admin']}
-          items={menuItems}
+          items={visibleMenu}
           onClick={({ key }) => navigate(key)}
           style={{ borderRight: 0 }}
         />
@@ -106,7 +119,7 @@ export default function AppLayout() {
           </div>
           <Dropdown menu={userMenu} placement="bottomRight">
             <div style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 8 }}>
-              <Avatar icon={<UserOutlined />} src={user?.avatarUrl} />
+              <Avatar icon={<UserOutlined />} src={imageSrc(user?.avatarUrl)} />
               <span>{user?.fullName || user?.username}</span>
             </div>
           </Dropdown>
@@ -118,3 +131,4 @@ export default function AppLayout() {
     </Layout>
   );
 }
+

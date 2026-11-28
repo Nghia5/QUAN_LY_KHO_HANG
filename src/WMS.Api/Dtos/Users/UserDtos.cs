@@ -244,3 +244,25 @@ public sealed record UserSummaryResponse(
     string FullName,
     string Email,
     string? AvatarUrl);
+
+/// <summary>Self-service profile update (PUT /api/users/me): name, phone and avatar only.</summary>
+public sealed record UpdateMyProfileRequest : IValidatableObject
+{
+    [Required(ErrorMessage = "Full name is required.")]
+    [StringLength(150, MinimumLength = 2, ErrorMessage = "Full name must be between 2 and 150 characters.")]
+    public required string FullName { get; init; }
+
+    [RegularExpression(@"^\+?[0-9]{9,15}$", ErrorMessage = "Phone number must contain between 9 and 15 digits with an optional leading '+'.")]
+    public string? PhoneNumber { get; init; }
+
+    [MaxLength(500, ErrorMessage = "Avatar URL cannot exceed 500 characters.")]
+    public string? AvatarUrl { get; init; }
+
+    public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+    {
+        if (string.IsNullOrWhiteSpace(FullName))
+        {
+            yield return new ValidationResult("Full name cannot be whitespace.", [nameof(FullName)]);
+        }
+    }
+}

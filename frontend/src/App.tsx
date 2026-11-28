@@ -21,6 +21,14 @@ import BatchesPage from './pages/batches/BatchesPage';
 import LocationsPage from './pages/locations/LocationsPage';
 import N8nAlertsPage from './pages/n8n/N8nAlertsPage';
 import FilesPage from './pages/files/FilesPage';
+import PermissionsPage from './pages/permissions/PermissionsPage';
+import ProfilePage from './pages/profile/ProfilePage';
+import { RequireAccess } from './components/Access';
+import { ROUTE_ACCESS } from './constants/permissions';
+
+function Guard({ path, children }: { path: string; children: React.ReactNode }) {
+  return <RequireAccess rule={ROUTE_ACCESS[path] ?? 'admin'}>{children}</RequireAccess>;
+}
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const { isAuthenticated, loading } = useAuth();
@@ -38,22 +46,24 @@ function AppRoutes() {
       <Route path="/login" element={isAuthenticated ? <Navigate to="/" replace /> : <LoginPage />} />
       <Route path="/" element={<ProtectedRoute><AppLayout /></ProtectedRoute>}>
         <Route index element={<DashboardPage />} />
-        <Route path="users" element={<UsersPage />} />
-        <Route path="roles" element={<RolesPage />} />
-        <Route path="products" element={<ProductsPage />} />
-        <Route path="suppliers" element={<SuppliersPage />} />
-        <Route path="warehouses" element={<WarehousesPage />} />
-        <Route path="locations" element={<LocationsPage />} />
-        <Route path="inventory" element={<InventoryPage />} />
-        <Route path="goods-receipts" element={<GoodsReceiptsPage />} />
-        <Route path="goods-issues" element={<GoodsIssuesPage />} />
-        <Route path="stock-transfers" element={<StockTransfersPage />} />
-        <Route path="stocktakes" element={<StocktakesPage />} />
-        <Route path="stock-adjustments" element={<StockAdjustmentsPage />} />
-        <Route path="stock-movements" element={<StockMovementsPage />} />
-        <Route path="batches" element={<BatchesPage />} />
-        <Route path="n8n-alerts" element={<N8nAlertsPage />} />
-        <Route path="files" element={<FilesPage />} />
+        <Route path="users" element={<Guard path="/users"><UsersPage /></Guard>} />
+        <Route path="roles" element={<Guard path="/roles"><RolesPage /></Guard>} />
+        <Route path="products" element={<Guard path="/products"><ProductsPage /></Guard>} />
+        <Route path="suppliers" element={<Guard path="/suppliers"><SuppliersPage /></Guard>} />
+        <Route path="warehouses" element={<Guard path="/warehouses"><WarehousesPage /></Guard>} />
+        <Route path="locations" element={<Guard path="/locations"><LocationsPage /></Guard>} />
+        <Route path="inventory" element={<Guard path="/inventory"><InventoryPage /></Guard>} />
+        <Route path="goods-receipts" element={<Guard path="/goods-receipts"><GoodsReceiptsPage /></Guard>} />
+        <Route path="goods-issues" element={<Guard path="/goods-issues"><GoodsIssuesPage /></Guard>} />
+        <Route path="stock-transfers" element={<Guard path="/stock-transfers"><StockTransfersPage /></Guard>} />
+        <Route path="stocktakes" element={<Guard path="/stocktakes"><StocktakesPage /></Guard>} />
+        <Route path="stock-adjustments" element={<Guard path="/stock-adjustments"><StockAdjustmentsPage /></Guard>} />
+        <Route path="stock-movements" element={<Guard path="/stock-movements"><StockMovementsPage /></Guard>} />
+        <Route path="batches" element={<Guard path="/batches"><BatchesPage /></Guard>} />
+        <Route path="n8n-alerts" element={<Guard path="/n8n-alerts"><N8nAlertsPage /></Guard>} />
+        <Route path="files" element={<Guard path="/files"><FilesPage /></Guard>} />
+        <Route path="permissions" element={<Guard path="/permissions"><PermissionsPage /></Guard>} />
+        <Route path="profile" element={<Guard path="/profile"><ProfilePage /></Guard>} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

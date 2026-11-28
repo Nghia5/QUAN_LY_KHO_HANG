@@ -50,7 +50,7 @@ public sealed class FileStorageService(
         uploadedFileRepository.Add(uploadedFile);
         await uploadedFileRepository.SaveChangesAsync(cancellationToken);
 
-        var fileUrl = $"/api/files/{uploadedFile.Id}";
+        var fileUrl = $"/api/files/{uploadedFile.Id}/image";
         return new UploadFileResponse(
             uploadedFile.Id,
             uploadedFile.OriginalFileName,
@@ -140,6 +140,36 @@ public sealed class FileStorageService(
         if (!File.Exists(physicalPath))
         {
             throw new NotFoundException("File content on disk", fileId);
+        }
+
+        var stream = new FileStream(physicalPath, FileMode.Open, FileAccess.Read, FileShare.Read);
+        return new FileDownloadInfo(stream, fileRecord.ContentType, fileRecord.OriginalFileName);
+    }
+
+    private static readonly HashSet<string> PublicImageTypes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "image/jpeg", "image/png", "image/webp"
+    };
+
+    /// <summary>
+    /// Pictures uploaded through the avatar endpoint are shown by &lt;img&gt; tags, which cannot send
+    /// a bearer token. Only those files (stored under avatars/, picture content type) are served;
+    /// document attachments keep their access checks.
+    /// </summary>
+    public async Task<FileDownloadInfo?> GetPublicImageAsync(Guid fileId, CancellationToken cancellationToken)
+    {
+        var fileRecord = await uploadedFileRepository.FindAsync(fileId, cancellationToken);
+        if (fileRecord is null || fileRecord.DocumentType is not null
+            || !fileRecord.FilePath.StartsWith("avatars/", StringComparison.Ordinal)
+            || !PublicImageTypes.Contains(fileRecord.ContentType))
+        {
+            return null;
+        }
+
+        var physicalPath = Path.Combine(BaseStorageDirectory, fileRecord.FilePath.Replace('/', Path.DirectorySeparatorChar));
+        if (!File.Exists(physicalPath))
+        {
+            return null;
         }
 
         var stream = new FileStream(physicalPath, FileMode.Open, FileAccess.Read, FileShare.Read);

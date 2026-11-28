@@ -12,4 +12,5 @@ public sealed record ProductResponse(
     bool IsActive,
     int? SupplierId = null,
     string? SupplierCode = null,
-    string? SupplierName = null);
+    string? SupplierName = null,
+    string? ImageUrl = null);

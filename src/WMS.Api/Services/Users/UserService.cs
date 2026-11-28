@@ -158,6 +158,18 @@ public sealed class UserService(
             roleNames);
     }
 
+    public async Task UpdateProfileAsync(int id, UpdateMyProfileRequest request, CancellationToken cancellationToken)
+    {
+        var user = await userRepository.FindAsync(id, cancellationToken)
+            ?? throw new NotFoundException("User", id);
+
+        user.FullName = request.FullName.Trim();
+        user.PhoneNumber = TrimToNull(request.PhoneNumber);
+        user.AvatarUrl = TrimToNull(request.AvatarUrl);
+        user.UpdatedAt = timeProvider.GetUtcNow().UtcDateTime;
+        await userRepository.SaveChangesAsync(cancellationToken);
+    }
+
     public async Task ChangePasswordAsync(int id, ChangePasswordRequest request, CancellationToken cancellationToken)
     {
         var user = await userRepository.FindAsync(id, cancellationToken)

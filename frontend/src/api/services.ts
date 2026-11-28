@@ -8,7 +8,7 @@ export function extractItems<T>(data: any): T[] {
 }
 import type {
   LoginRequest, AuthResponse, CurrentUserProfile,
-  PagedResult, UserResponse, CreateUserRequest, UpdateUserRequest,
+  PagedResult, UserResponse, UserDetail, CreateUserRequest, UpdateUserRequest,
   RoleResponse, PermissionResponse,
   ProductResponse, CreateProductRequest, UpdateProductRequest,
   SupplierResponse, CreateSupplierRequest, UpdateSupplierRequest,
@@ -31,6 +31,8 @@ export const authApi = {
   refresh: (refreshToken: string) => api.post<AuthResponse>('/auth/refresh', { refreshToken }),
   revoke: (refreshToken?: string) => api.post('/auth/revoke', { refreshToken }),
   me: () => api.get<CurrentUserProfile>('/auth/me'),
+  updateProfile: (data: { fullName: string; phoneNumber?: string; avatarUrl?: string }) =>
+    api.put<CurrentUserProfile>('/users/me', data),
   changePassword: (data: { currentPassword: string; newPassword: string; confirmPassword: string }) =>
     api.put('/users/me/password', data),
 };
@@ -39,6 +41,12 @@ export const authApi = {
 export const usersApi = {
   list: (params?: Record<string, unknown>) => api.get<PagedResult<UserResponse>>('/users', { params }),
   get: (id: number) => api.get<UserResponse>(`/users/${id}`),
+  detail: (id: number) => api.get<UserDetail>(`/users/${id}`),
+  warehouseRoles: (id: number) => api.get<{ warehouseId: number; roleId: number; roleCode: string }[]>(`/users/${id}/warehouse-roles`),
+  assignWarehouseRole: (id: number, warehouseId: number, roleId: number) =>
+    api.put(`/users/${id}/warehouse-roles/${warehouseId}/${roleId}`),
+  removeWarehouseRole: (id: number, warehouseId: number, roleId: number) =>
+    api.delete(`/users/${id}/warehouse-roles/${warehouseId}/${roleId}`),
   create: (data: CreateUserRequest) => api.post('/users', data),
   update: (id: number, data: UpdateUserRequest) => api.put(`/users/${id}`, data),
   resetPassword: (id: number, newPassword: string) => api.post(`/users/${id}/reset-password`, { newPassword }),

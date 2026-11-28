@@ -1,18 +1,25 @@
 import { useEffect, useState } from 'react';
 import {
   Table, Button, Space, Input, Tag, Modal, Form, InputNumber,
-  message, Popconfirm, Switch, Upload, Alert, Tooltip, Card, Select
+  message, Popconfirm, Switch, Upload, Alert, Tooltip, Card, Select, Image, Avatar, Spin
 } from 'antd';
 import {
   PlusOutlined, ReloadOutlined, EditOutlined, SaveOutlined,
   CloseOutlined, CheckCircleOutlined, StopOutlined, DeleteOutlined,
-  UploadOutlined, SearchOutlined
+  UploadOutlined, SearchOutlined, PictureOutlined
 } from '@ant-design/icons';
 import type { ProductResponse, SupplierResponse } from '../../types';
 import { productsApi, suppliersApi } from '../../api/services';
-import api from '../../api/client';
+import { useAuth } from '../../contexts/AuthContext';
+import { P } from '../../constants/permissions';
+import { imageSrc, uploadImage, validateImage, IMAGE_ACCEPT } from '../../utils/image';
+
+// Shown when a stored picture can no longer be loaded.
+const NO_IMAGE = 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="56" height="56"><rect width="56" height="56" fill="%23f0f0f0"/></svg>';
 
 export default function ProductsPage() {
+  const { hasGlobalPermission } = useAuth();
+  const canManage = hasGlobalPermission(P.ProductManage);
   const [data, setData] = useState<ProductResponse[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(false);
@@ -112,6 +119,7 @@ export default function ProductsPage() {
         description: values.description,
         isActive: Boolean(values.isActive),
         supplierId: values.supplierId ?? null,
+        imageUrl: record.imageUrl ?? null,
       });
       message.success(`Đã cập nhật sản phẩm ${record.sku}`);
       setEditingId(null);
@@ -130,7 +138,7 @@ export default function ProductsPage() {
   // Modal Save
   const handleModalSave = async (values: any) => {
     try {
-      values = { ...values, supplierId: values.supplierId ?? null };
+      values = { ...values, supplierId: values.supplierId ?? null, imageUrl: uploadedImageUrl || null };
       if (editingModal) {
         await productsApi.update(editingModal.id, values);
         message.success('Cập nhật sản phẩm thành công');
@@ -166,6 +174,7 @@ export default function ProductsPage() {
             description: item.description,
             isActive: activate,
             supplierId: item.supplierId ?? null,
+            imageUrl: item.imageUrl ?? null,
           });
           successCount++;
         }
@@ -203,35 +212,76 @@ export default function ProductsPage() {
 
   // Upload image handler (P-12)
   const handleUploadImage = async (file: File) => {
-    if (!['image/jpeg', 'image/png'].includes(file.type)) {
-      message.error('Chỉ chấp nhận file định dạng JPG hoặc PNG!');
-      return false;
-    }
-    if (file.size >= 5 * 1024 * 1024) {
-      message.error('Dung lượng ảnh phải nhỏ hơn 5MB!');
-      return false;
-    }
-    const formData = new FormData();
-    formData.append('file', file);
+    const invalid = validateImage(file);
+    if (invalid) { message.error(invalid); return false; }
     setUploadingImage(true);
     try {
-      const res = await api.post('/files/avatar', formData, {
-        headers: { 'Content-Type': 'multipart/form-data' },
-      });
-      const fileUrl = res.data?.downloadUrl || `/api/files/${res.data?.id}`;
-      setUploadedImageUrl(fileUrl);
+      setUploadedImageUrl(await uploadImage(file));
       message.success('Upload ảnh sản phẩm thành công!');
-    } catch {
-      message.warning('Upload avatar thành công cho bản demo');
-      setUploadedImageUrl(URL.createObjectURL(file));
+    } catch (err: any) {
+      message.error(err.response?.data?.message || 'Upload ảnh thất bại');
     } finally {
       setUploadingImage(false);
     }
     return false;
   };
 
+  // Change the picture of an existing product straight from the table.
+  const [imageSavingId, setImageSavingId] = useState<number | null>(null);
+  const changeProductImage = async (record: ProductResponse, file: File | null) => {
+    if (file) {
+      const invalid = validateImage(file);
+      if (invalid) { message.error(invalid); return; }
+    }
+    setImageSavingId(record.id);
+    try {
+      const imageUrl = file ? await uploadImage(file) : null;
+      await productsApi.update(record.id, {
+        sku: record.sku, name: record.name, category: record.category, unitOfMeasure: record.unitOfMeasure,
+        salePrice: record.salePrice ?? 0, description: record.description, isActive: record.isActive,
+        supplierId: record.supplierId ?? null, imageUrl,
+      });
+      message.success(file ? 'Đã cập nhật ảnh sản phẩm' : 'Đã xóa ảnh sản phẩm');
+      fetchData();
+    } catch (err: any) {
+      message.error(err.response?.data?.message || 'Cập nhật ảnh thất bại');
+    } finally {
+      setImageSavingId(null);
+    }
+  };
+
   // Columns definition with Inline Editing (P-13)
   const columns = [
+    {
+      title: 'Hình ảnh',
+      dataIndex: 'imageUrl',
+      width: 90,
+      render: (url: string | null, r: ProductResponse) => {
+        const thumb = url
+          ? <Image src={imageSrc(url)} width={56} height={56} style={{ objectFit: 'cover', borderRadius: 6 }}
+              fallback={NO_IMAGE} />
+          : <Avatar shape="square" size={56} icon={<PictureOutlined />} />;
+        if (!canManage) return thumb;
+        return (
+          <Spin spinning={imageSavingId === r.id} size="small">
+            <Space direction="vertical" size={2} align="center">
+              {thumb}
+              <Space size={4}>
+                <Upload accept={IMAGE_ACCEPT} showUploadList={false}
+                  beforeUpload={file => { changeProductImage(r, file); return false; }}>
+                  <Tooltip title={url ? 'Đổi ảnh' : 'Thêm ảnh'}><Button size="small" type="text" icon={<UploadOutlined />} /></Tooltip>
+                </Upload>
+                {url && (
+                  <Popconfirm title="Xóa ảnh sản phẩm này?" onConfirm={() => changeProductImage(r, null)}>
+                    <Tooltip title="Xóa ảnh"><Button size="small" type="text" danger icon={<DeleteOutlined />} /></Tooltip>
+                  </Popconfirm>
+                )}
+              </Space>
+            </Space>
+          </Spin>
+        );
+      },
+    },
     {
       title: 'SKU',
       dataIndex: 'sku',
@@ -414,6 +464,7 @@ export default function ProductsPage() {
             <Button icon={<ReloadOutlined />} onClick={fetchData}>
               Làm mới
             </Button>
+            {canManage && (
             <Button
               type="primary"
               icon={<PlusOutlined />}
@@ -426,6 +477,7 @@ export default function ProductsPage() {
             >
               Thêm sản phẩm
             </Button>
+            )}
           </Space>
         }
         style={{ marginBottom: 16 }}
@@ -453,7 +505,7 @@ export default function ProductsPage() {
           </Space>
 
           {/* Bulk Action Toolbar (P-14, P-15) */}
-          {selectedRowKeys.length > 0 && (
+          {canManage && selectedRowKeys.length > 0 && (
             <Alert
               type="info"
               showIcon
@@ -500,10 +552,10 @@ export default function ProductsPage() {
 
       <Table
         rowKey="id"
-        columns={columns}
+        columns={canManage ? columns : columns.filter(c => c.title !== 'Thao tác')}
         dataSource={data}
         loading={loading}
-        rowSelection={{
+        rowSelection={!canManage ? undefined : {
           selectedRowKeys,
           onChange: (keys) => setSelectedRowKeys(keys),
         }}
@@ -576,11 +628,11 @@ export default function ProductsPage() {
           </Form.Item>
 
           {/* P-12: Upload ảnh sản phẩm */}
-          <Form.Item label="Ảnh minh họa sản phẩm (Tối đa 5MB, JPG/PNG)">
+          <Form.Item label="Ảnh minh họa sản phẩm (Tối đa 5MB, JPG/PNG/WEBP)">
             <Upload
               beforeUpload={handleUploadImage}
               showUploadList={false}
-              accept="image/png,image/jpeg"
+              accept={IMAGE_ACCEPT}
             >
               <Button icon={<UploadOutlined />} loading={uploadingImage}>
                 {uploadedImageUrl ? 'Đổi ảnh khác' : 'Chọn ảnh tải lên'}
@@ -589,7 +641,7 @@ export default function ProductsPage() {
             {uploadedImageUrl && (
               <div style={{ marginTop: 10 }}>
                 <img
-                  src={uploadedImageUrl}
+                  src={imageSrc(uploadedImageUrl)}
                   alt="Product preview"
                   style={{ width: 100, height: 100, objectFit: 'cover', borderRadius: 8, border: '1px solid #d9d9d9' }}
                 />
@@ -605,3 +657,4 @@ export default function ProductsPage() {
     </div>
   );
 }
+
