@@ -10,6 +10,7 @@ import type { WarehouseResponse, LocationResponse, LocationTreeNode, LocationTyp
 import { warehousesApi, locationsApi, extractItems } from '../../api/services';
 import { useAuth } from '../../contexts/AuthContext';
 import { P } from '../../constants/permissions';
+import EditableCell from '../../components/EditableCell';
 
 const LOCATION_TYPES: { value: LocationType; label: string; color: string; level: number }[] = [
   { value: 'Zone', label: 'Zone (Khu vực)', color: 'blue', level: 1 },
@@ -24,6 +25,7 @@ export default function LocationsPage() {
   const [selectedWarehouseId, setSelectedWarehouseId] = useState<number | null>(null);
   const canCreate = !!selectedWarehouseId && hasPermission(P.LocationCreate, selectedWarehouseId);
   const canDelete = !!selectedWarehouseId && hasPermission(P.LocationDelete, selectedWarehouseId);
+  const canUpdate = !!selectedWarehouseId && hasPermission(P.LocationUpdate, selectedWarehouseId);
 
   const [locations, setLocations] = useState<LocationResponse[]>([]);
   const [treeData, setTreeData] = useState<LocationTreeNode[]>([]);
@@ -105,6 +107,20 @@ export default function LocationsPage() {
     }
   };
 
+  // Double-click a cell to edit it (only the name and the note can change).
+  const saveField = async (r: LocationResponse, patch: Partial<LocationResponse>) => {
+    if (!selectedWarehouseId) return;
+    const next = { ...r, ...patch };
+    try {
+      await locationsApi.update(selectedWarehouseId, r.id, { name: next.name, description: next.description || undefined });
+      message.success(`Đã cập nhật vị trí ${r.code}`);
+      fetchLocations();
+    } catch (err: any) {
+      message.error(err.response?.data?.message || err.response?.data?.detail || 'Cập nhật thất bại');
+      throw err;
+    }
+  };
+
   // Convert tree data sang format của Ant Design Tree
   const formatAntTree = (nodes: LocationTreeNode[]): any[] => {
     return nodes.map(n => ({
@@ -127,7 +143,20 @@ export default function LocationsPage() {
 
   const columns = [
     { title: 'Mã vị trí', dataIndex: 'code', render: (v: string) => <b>{v}</b> },
-    { title: 'Tên vị trí', dataIndex: 'name' },
+    {
+      title: 'Tên vị trí', dataIndex: 'name',
+      render: (v: string, r: LocationResponse) => (
+        <EditableCell value={v} editable={canUpdate} validate={x => (x ? null : 'Nhập tên vị trí')}
+          onSave={name => saveField(r, { name })} />
+      ),
+    },
+    {
+      title: 'Ghi chú', dataIndex: 'description', ellipsis: true,
+      render: (v: string, r: LocationResponse) => (
+        <EditableCell value={v} editable={canUpdate} editor="textarea"
+          onSave={description => saveField(r, { description })} />
+      ),
+    },
     {
       title: 'Cấp độ phân tầng',
       dataIndex: 'type',

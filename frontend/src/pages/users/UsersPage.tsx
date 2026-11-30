@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
-import { Table, Button, Space, Input, Tag, Modal, Form, Select, Popconfirm, App, Avatar } from 'antd';
+import { useEffect, useState, type ReactNode } from 'react';
+import { Table, Button, Space, Input, Tag, Modal, Form, Select, Popconfirm, App, Avatar, Tooltip } from 'antd';
+import EditableCell from '../../components/EditableCell';
 import { PlusOutlined, ReloadOutlined, UserOutlined } from '@ant-design/icons';
 import type { UserResponse, RoleSummary } from '../../types';
 import { usersApi, rolesApi } from '../../api/services';
@@ -76,23 +77,66 @@ export default function UsersPage() {
     } catch { /* the form stays usable; roles must then be picked */ }
   };
 
+  // Double-click a cell to edit it. The API needs the full user, roles included, so read them first.
+  const saveField = async (r: UserResponse, patch: Partial<UserResponse>) => {
+    const next = { ...r, ...patch };
+    try {
+      const { data: detail } = await usersApi.detail(r.id);
+      await usersApi.update(r.id, {
+        fullName: next.fullName, email: next.email, phoneNumber: next.phoneNumber || undefined,
+        avatarUrl: detail.avatarUrl || undefined, roleIds: detail.roles.map(x => x.id),
+      });
+      message.success(`Đã cập nhật ${r.username}`);
+      fetchData();
+    } catch (err: any) {
+      const body = err.response?.data;
+      const firstFieldError = body?.errors && Object.values(body.errors as Record<string, string[]>)[0]?.[0];
+      message.error(firstFieldError || body?.message || body?.detail || body?.title || 'Cập nhật thất bại');
+      throw err;
+    }
+  };
+  // Opens the full form for what cannot be edited in a cell (picture, roles).
+  const openFormCell = (record: UserResponse, content: ReactNode) => (
+    <Tooltip title="Nhấp đúp để sửa" mouseEnterDelay={0.8}>
+      <div className="editable-cell" style={{ cursor: 'pointer', minHeight: 22 }} onDoubleClick={() => openEdit(record)}>
+        {content}
+      </div>
+    </Tooltip>
+  );
+
   const columns = [
     { title: 'ID', dataIndex: 'id', width: 60 },
     {
       title: 'Hình ảnh', dataIndex: 'avatarUrl', width: 80,
-      render: (url: string | undefined, r: UserResponse) => (
-        <Avatar size={44} src={imageSrc(url)} icon={<UserOutlined />}>{r.fullName?.[0]}</Avatar>
-      ),
+      render: (url: string | undefined, r: UserResponse) => openFormCell(r,
+        <Avatar size={44} src={imageSrc(url)} icon={<UserOutlined />}>{r.fullName?.[0]}</Avatar>),
     },
     { title: 'Username', dataIndex: 'username' },
-    { title: 'Họ tên', dataIndex: 'fullName' },
-    { title: 'Email', dataIndex: 'email' },
-    { title: 'Vai trò', dataIndex: 'roles', render: (r: string[]) => r?.map(v => <Tag key={v}>{v}</Tag>) },
+    {
+      title: 'Họ tên', dataIndex: 'fullName',
+      render: (v: string, r: UserResponse) => (
+        <EditableCell value={v} validate={x => (x ? null : 'Nhập họ tên')} onSave={fullName => saveField(r, { fullName })} />
+      ),
+    },
+    {
+      title: 'Email', dataIndex: 'email',
+      render: (v: string, r: UserResponse) => (
+        <EditableCell value={v} onSave={email => saveField(r, { email })}
+          validate={x => (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(x || '') ? null : 'Email không hợp lệ')} />
+      ),
+    },
+    {
+      title: 'SĐT', dataIndex: 'phoneNumber',
+      render: (v: string, r: UserResponse) => (
+        <EditableCell value={v} onSave={phoneNumber => saveField(r, { phoneNumber })}
+          validate={x => (!x || /^\+?[0-9]{9,15}$/.test(x) ? null : 'SĐT gồm 9–15 chữ số')} />
+      ),
+    },
+    { title: 'Vai trò', dataIndex: 'roles', render: (roles: string[], r: UserResponse) => openFormCell(r, roles?.map(v => <Tag key={v}>{v}</Tag>)) },
     { title: 'Trạng thái', dataIndex: 'isActive', render: (v: boolean) => <Tag color={v ? 'green' : 'red'}>{v ? 'Hoạt động' : 'Vô hiệu'}</Tag> },
     {
       title: 'Thao tác', render: (_: any, record: UserResponse) => (
         <Space>
-          <Button size="small" onClick={() => openEdit(record)}>Sửa</Button>
           <Button size="small" onClick={() => navigate(`/permissions?user=${record.id}`)}>Phân quyền</Button>
           <Popconfirm title="Xác nhận xóa?" onConfirm={async () => { await usersApi.delete(record.id); message.success('Đã xóa'); fetchData(); }}>
             <Button size="small" danger>Xóa</Button>

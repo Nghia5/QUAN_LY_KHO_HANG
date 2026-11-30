@@ -5,6 +5,7 @@ import type { SupplierResponse } from '../../types';
 import { suppliersApi } from '../../api/services';
 import { useAuth } from '../../contexts/AuthContext';
 import { P } from '../../constants/permissions';
+import EditableCell from '../../components/EditableCell';
 
 export default function SuppliersPage() {
   const { message } = App.useApp();
@@ -51,6 +52,30 @@ export default function SuppliersPage() {
     } catch (err: any) { message.error(err.response?.data?.message || 'Lỗi'); }
   };
 
+  // Double-click a cell to edit it: save one field, keeping the others as they are.
+  const saveField = async (r: SupplierResponse, patch: Partial<SupplierResponse>) => {
+    const next = { ...r, ...patch };
+    try {
+      await suppliersApi.update(r.id, {
+        code: next.code, name: next.name, phone: next.phone || undefined, email: next.email || undefined,
+        address: next.address || undefined, isActive: next.isActive,
+      });
+      message.success(`Đã cập nhật NCC ${r.code}`);
+      fetchData();
+    } catch (err: any) {
+      message.error(err.response?.data?.message || err.response?.data?.title || 'Cập nhật thất bại');
+      throw err;
+    }
+  };
+  const textCol = (title: string, field: 'name' | 'phone' | 'email' | 'address',
+    validate?: (v: any) => string | null) => ({
+    title, dataIndex: field, ellipsis: field === 'address',
+    render: (v: string, r: SupplierResponse) => (
+      <EditableCell value={v} editable={canManage} validate={validate}
+        onSave={value => saveField(r, { [field]: value })} />
+    ),
+  });
+
   const columns = [
     {
       title: 'Mã',
@@ -59,23 +84,25 @@ export default function SuppliersPage() {
       sorter: (a: SupplierResponse, b: SupplierResponse) => (a.code || '').localeCompare(b.code || ''),
     },
     {
-      title: 'Tên NCC',
-      dataIndex: 'name',
+      ...textCol('Tên NCC', 'name', v => (v ? null : 'Nhập tên NCC')),
       sorter: (a: SupplierResponse, b: SupplierResponse) => (a.name || '').localeCompare(b.name || ''),
     },
-    { title: 'SĐT', dataIndex: 'phone' },
-    { title: 'Email', dataIndex: 'email' },
-    { title: 'Địa chỉ', dataIndex: 'address', ellipsis: true },
+    textCol('SĐT', 'phone'),
+    textCol('Email', 'email', v => (!v || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v) ? null : 'Email không hợp lệ')),
+    textCol('Địa chỉ', 'address'),
     {
       title: 'Trạng thái',
       dataIndex: 'isActive',
       sorter: (a: SupplierResponse, b: SupplierResponse) => Number(a.isActive) - Number(b.isActive),
-      render: (v: boolean) => <Tag color={v ? 'green' : 'red'}>{v ? 'Hoạt động' : 'Ngừng'}</Tag>
+      render: (v: boolean, r: SupplierResponse) => (
+        <EditableCell value={v} editable={canManage} editor="switch" onSave={isActive => saveField(r, { isActive })}>
+          <Tag color={v ? 'green' : 'red'}>{v ? 'Hoạt động' : 'Ngừng'}</Tag>
+        </EditableCell>
+      ),
     },
     {
       title: 'Thao tác', render: (_: any, r: SupplierResponse) => (
         <Space>
-          <Button size="small" onClick={() => { setEditing(r); form.setFieldsValue(r); setModalOpen(true); }}>Sửa</Button>
           <Popconfirm title="Xóa?" onConfirm={async () => { await suppliersApi.delete(r.id); message.success('Đã xóa'); fetchData(); }}>
             <Button size="small" danger>Xóa</Button>
           </Popconfirm>

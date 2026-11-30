@@ -26,3 +26,10 @@ body {
 .ant-table-wrapper .ant-table-tbody > tr:hover > td {
   cursor: pointer;
 }
+
+/* Double-click-to-edit table cells (components/EditableCell.tsx) */
+.editable-cell:hover {
+  background: rgba(22, 119, 255, 0.06);
+  outline: 1px dashed rgba(22, 119, 255, 0.35);
+}
+

@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react';
 import {
   Table, Button, Space, Input, Tag, Modal, Form, InputNumber,
-  message, Popconfirm, Switch, Upload, Alert, Tooltip, Card, Select, Image, Avatar, Spin
+  message, Popconfirm, Upload, Alert, Tooltip, Card, Select, Image, Avatar, Spin
 } from 'antd';
 import {
-  PlusOutlined, ReloadOutlined, EditOutlined, SaveOutlined,
-  CloseOutlined, CheckCircleOutlined, StopOutlined, DeleteOutlined,
+  PlusOutlined, ReloadOutlined, CheckCircleOutlined, StopOutlined, DeleteOutlined,
   UploadOutlined, SearchOutlined, PictureOutlined
 } from '@ant-design/icons';
+import EditableCell from '../../components/EditableCell';
 import type { ProductResponse, SupplierResponse } from '../../types';
 import { productsApi, suppliersApi } from '../../api/services';
 import { useAuth } from '../../contexts/AuthContext';
@@ -43,11 +43,6 @@ export default function ProductsPage() {
   const [modalForm] = Form.useForm();
   const [uploadingImage, setUploadingImage] = useState(false);
   const [uploadedImageUrl, setUploadedImageUrl] = useState<string>('');
-
-  // Inline edit state (P-13)
-  const [editingId, setEditingId] = useState<number | null>(null);
-  const [inlineForm] = Form.useForm();
-  const [savingInline, setSavingInline] = useState(false);
 
   // Selection & Bulk actions (P-14, P-15)
   const [selectedRowKeys, setSelectedRowKeys] = useState<React.Key[]>([]);
@@ -87,53 +82,29 @@ export default function ProductsPage() {
     fetchData();
   }, [params, supplierFilter]);
 
-  // Inline edit handlers
-  const startInlineEdit = (record: ProductResponse) => {
-    setEditingId(record.id);
-    inlineForm.setFieldsValue({
-      name: record.name,
-      category: record.category,
-      unitOfMeasure: record.unitOfMeasure,
-      salePrice: record.salePrice ?? 0,
-      description: record.description || '',
-      isActive: record.isActive ?? true,
-      supplierId: record.supplierId ?? null,
-    });
-  };
-
-  const cancelInlineEdit = () => {
-    setEditingId(null);
-    inlineForm.resetFields();
-  };
-
-  const saveInlineEdit = async (record: ProductResponse) => {
+  // Double-click a cell to edit it: save one field, keeping every other field as it is.
+  const saveField = async (record: ProductResponse, patch: Partial<ProductResponse>) => {
+    const next = { ...record, ...patch };
     try {
-      const values = await inlineForm.validateFields();
-      setSavingInline(true);
       await productsApi.update(record.id, {
-        sku: record.sku,
-        name: values.name,
-        category: values.category,
-        unitOfMeasure: values.unitOfMeasure,
-        salePrice: Number(values.salePrice) || 0,
-        description: values.description,
-        isActive: Boolean(values.isActive),
-        supplierId: values.supplierId ?? null,
-        imageUrl: record.imageUrl ?? null,
+        sku: next.sku,
+        name: next.name,
+        category: next.category,
+        unitOfMeasure: next.unitOfMeasure,
+        salePrice: Number(next.salePrice) || 0,
+        description: next.description,
+        isActive: Boolean(next.isActive),
+        supplierId: next.supplierId ?? null,
+        imageUrl: next.imageUrl ?? null,
       });
       message.success(`Đã cập nhật sản phẩm ${record.sku}`);
-      setEditingId(null);
       fetchData();
     } catch (err: any) {
-      if (err?.errorFields) {
-        message.warning('Vui lòng kiểm tra lại thông tin nhập hợp lệ');
-      } else {
-        message.error(err.response?.data?.message || 'Cập nhật thất bại');
-      }
-    } finally {
-      setSavingInline(false);
+      message.error(err.response?.data?.message || 'Cập nhật thất bại');
+      throw err;
     }
   };
+  const required = (label: string) => (v: any) => (v === null || v === undefined || v === '' ? `Nhập ${label}` : null);
 
   // Modal Save
   const handleModalSave = async (values: any) => {
@@ -290,98 +261,65 @@ export default function ProductsPage() {
       render: (v: string) => <b>{v}</b>,
     },
     {
-      title: 'Tên sản phẩm (Inline Edit)',
+      title: 'Tên sản phẩm',
       dataIndex: 'name',
       sorter: (a: ProductResponse, b: ProductResponse) => (a.name || '').localeCompare(b.name || ''),
-      render: (v: string, r: ProductResponse) => {
-        const isEditing = r.id === editingId;
-        return isEditing ? (
-          <Form form={inlineForm} component={false}>
-            <Form.Item name="name" style={{ margin: 0 }} rules={[{ required: true, message: 'Nhập tên' }]}>
-              <Input size="small" />
-            </Form.Item>
-          </Form>
-        ) : (
-          <span>{v}</span>
-        );
-      },
+      render: (v: string, r: ProductResponse) => (
+        <EditableCell value={v} editable={canManage} validate={required('tên')}
+          onSave={name => saveField(r, { name })} />
+      ),
     },
     {
       title: 'Danh mục',
       dataIndex: 'category',
       width: 140,
       sorter: (a: ProductResponse, b: ProductResponse) => (a.category || '').localeCompare(b.category || ''),
-      render: (v: string, r: ProductResponse) => {
-        const isEditing = r.id === editingId;
-        return isEditing ? (
-          <Form form={inlineForm} component={false}>
-            <Form.Item name="category" style={{ margin: 0 }} rules={[{ required: true, message: 'Nhập danh mục' }]}>
-              <Input size="small" />
-            </Form.Item>
-          </Form>
-        ) : (
+      render: (v: string, r: ProductResponse) => (
+        <EditableCell value={v} editable={canManage} validate={required('danh mục')}
+          onSave={category => saveField(r, { category })}>
           <Tag color="blue">{v}</Tag>
-        );
-      },
+        </EditableCell>
+      ),
     },
     {
       title: 'Nhà cung cấp',
       dataIndex: 'supplierName',
       width: 260,
       sorter: (a: ProductResponse, b: ProductResponse) => (a.supplierCode || '').localeCompare(b.supplierCode || ''),
-      render: (_: string, r: ProductResponse) => {
-        const isEditing = r.id === editingId;
-        return isEditing ? (
-          <Form form={inlineForm} component={false}>
-            <Form.Item name="supplierId" style={{ margin: 0 }}>
-              <Select size="small" allowClear showSearch optionFilterProp="label" placeholder="Chọn NCC"
-                options={supplierOptions(r.supplierId)} style={{ width: '100%' }} />
-            </Form.Item>
-          </Form>
-        ) : r.supplierId ? (
-          <Tooltip title={r.supplierName}>
-            <span><Tag>{r.supplierCode}</Tag>{r.supplierName}</span>
-          </Tooltip>
-        ) : (
-          <span style={{ color: '#999' }}>—</span>
-        );
-      },
+      render: (_: string, r: ProductResponse) => (
+        <EditableCell value={r.supplierId ?? null} editable={canManage} editor="select" allowClear
+          placeholder="Chọn NCC" options={supplierOptions(r.supplierId)}
+          onSave={supplierId => saveField(r, { supplierId })}>
+          {r.supplierId ? (
+            <Tooltip title={r.supplierName}>
+              <span><Tag>{r.supplierCode}</Tag>{r.supplierName}</span>
+            </Tooltip>
+          ) : (
+            <span style={{ color: '#999' }}>—</span>
+          )}
+        </EditableCell>
+      ),
     },
     {
       title: 'ĐVT',
       dataIndex: 'unitOfMeasure',
       width: 90,
-      render: (v: string, r: ProductResponse) => {
-        const isEditing = r.id === editingId;
-        return isEditing ? (
-          <Form form={inlineForm} component={false}>
-            <Form.Item name="unitOfMeasure" style={{ margin: 0 }} rules={[{ required: true, message: 'ĐVT' }]}>
-              <Input size="small" />
-            </Form.Item>
-          </Form>
-        ) : (
-          <span>{v}</span>
-        );
-      },
+      render: (v: string, r: ProductResponse) => (
+        <EditableCell value={v} editable={canManage} validate={required('ĐVT')}
+          onSave={unitOfMeasure => saveField(r, { unitOfMeasure })} />
+      ),
     },
     {
       title: 'Giá bán (₫)',
       dataIndex: 'salePrice',
       width: 140,
       sorter: (a: ProductResponse, b: ProductResponse) => (a.salePrice || 0) - (b.salePrice || 0),
-      render: (v: number, r: ProductResponse) => {
-        const isEditing = r.id === editingId;
-        const val = v ?? 0;
-        return isEditing ? (
-          <Form form={inlineForm} component={false}>
-            <Form.Item name="salePrice" style={{ margin: 0 }} rules={[{ required: true, message: 'Nhập giá' }]}>
-              <InputNumber size="small" min={0} style={{ width: '100%' }} />
-            </Form.Item>
-          </Form>
-        ) : (
-          <span style={{ fontWeight: 500, color: '#1677ff' }}>{Number(val).toLocaleString('vi-VN')} ₫</span>
-        );
-      },
+      render: (v: number, r: ProductResponse) => (
+        <EditableCell value={v ?? 0} editable={canManage} editor="number" min={0} validate={required('giá')}
+          onSave={salePrice => saveField(r, { salePrice })}>
+          <span style={{ fontWeight: 500, color: '#1677ff' }}>{Number(v ?? 0).toLocaleString('vi-VN')} ₫</span>
+        </EditableCell>
+      ),
     },
     {
       title: 'Trạng thái',
@@ -389,54 +327,22 @@ export default function ProductsPage() {
       width: 130,
       sorter: (a: ProductResponse, b: ProductResponse) => Number(a.isActive) - Number(b.isActive),
       render: (v: boolean, r: ProductResponse) => {
-        const isEditing = r.id === editingId;
         const active = v ?? true;
-        return isEditing ? (
-          <Form form={inlineForm} component={false}>
-            <Form.Item name="isActive" valuePropName="checked" style={{ margin: 0 }}>
-              <Switch checkedChildren="Bật" unCheckedChildren="Tắt" size="small" />
-            </Form.Item>
-          </Form>
-        ) : (
-          <Tag color={active ? 'green' : 'red'}>{active ? 'Đang bán' : 'Ngừng bán'}</Tag>
+        return (
+          <EditableCell value={active} editable={canManage} editor="switch"
+            onSave={isActive => saveField(r, { isActive })}>
+            <Tag color={active ? 'green' : 'red'}>{active ? 'Đang bán' : 'Ngừng bán'}</Tag>
+          </EditableCell>
         );
       },
     },
     {
       title: 'Thao tác',
-      width: 170,
+      width: 80,
       fixed: 'right' as const,
       render: (_: any, r: ProductResponse) => {
-        const isEditing = r.id === editingId;
-        if (isEditing) {
-          return (
-            <Space size="small">
-              <Tooltip title="Lưu thay đổi dòng này">
-                <Button
-                  type="primary"
-                  size="small"
-                  icon={<SaveOutlined />}
-                  loading={savingInline}
-                  onClick={() => saveInlineEdit(r)}
-                >
-                  Lưu
-                </Button>
-              </Tooltip>
-              <Tooltip title="Hủy chỉnh sửa">
-                <Button size="small" icon={<CloseOutlined />} onClick={cancelInlineEdit}>
-                  Hủy
-                </Button>
-              </Tooltip>
-            </Space>
-          );
-        }
         return (
           <Space size="small">
-            <Tooltip title="Chỉnh sửa trực tiếp (Inline Edit)">
-              <Button size="small" icon={<EditOutlined />} onClick={() => startInlineEdit(r)}>
-                Sửa
-              </Button>
-            </Tooltip>
             <Popconfirm
               title="Xác nhận xóa sản phẩm này?"
               okText="Xóa"

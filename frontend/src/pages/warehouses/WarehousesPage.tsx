@@ -5,6 +5,7 @@ import type { WarehouseResponse } from '../../types';
 import { warehousesApi } from '../../api/services';
 import { useAuth } from '../../contexts/AuthContext';
 import { P } from '../../constants/permissions';
+import EditableCell from '../../components/EditableCell';
 
 export default function WarehousesPage() {
   const { message, modal } = App.useApp();
@@ -138,6 +139,30 @@ export default function WarehousesPage() {
     }
   };
 
+  // Double-click a cell to edit it: save one field, keeping the others as they are.
+  const saveField = async (r: WarehouseResponse, patch: Partial<WarehouseResponse>) => {
+    const next = { ...r, ...patch };
+    try {
+      await warehousesApi.update(r.id, {
+        name: next.name, address: next.address || undefined, phone: next.phone || undefined,
+        description: next.description || undefined, managerId: next.managerId,
+      });
+      message.success(`Đã cập nhật kho ${r.code}`);
+      fetchData();
+    } catch (err: any) {
+      message.error(err.response?.data?.detail || err.response?.data?.message || 'Cập nhật thất bại');
+      throw err;
+    }
+  };
+  const textCol = (title: string, field: 'name' | 'address' | 'phone' | 'description',
+    extra: { width?: number; validate?: (v: any) => string | null; editor?: 'text' | 'textarea' } = {}) => ({
+    title, dataIndex: field, width: extra.width, ellipsis: field === 'address' || field === 'description',
+    render: (v: string, r: WarehouseResponse) => (
+      <EditableCell value={v} editable={hasPermission(P.WarehouseUpdate, r.id)} editor={extra.editor}
+        validate={extra.validate} onSave={value => saveField(r, { [field]: value })} />
+    ),
+  });
+
   const columns = [
     {
       title: 'Mã kho',
@@ -147,12 +172,12 @@ export default function WarehousesPage() {
       render: (v: string) => <b>{v}</b>,
     },
     {
-      title: 'Tên kho',
-      dataIndex: 'name',
+      ...textCol('Tên kho', 'name', { validate: v => (v ? null : 'Nhập tên kho') }),
       sorter: (a: WarehouseResponse, b: WarehouseResponse) => (a.name || '').localeCompare(b.name || ''),
     },
-    { title: 'Địa chỉ', dataIndex: 'address', ellipsis: true },
-    { title: 'SĐT', dataIndex: 'phone', width: 130 },
+    textCol('Địa chỉ', 'address'),
+    textCol('SĐT', 'phone', { width: 130 }),
+    textCol('Mô tả', 'description', { editor: 'textarea' }),
     {
       title: 'Trạng thái',
       dataIndex: 'isActive',
@@ -165,21 +190,11 @@ export default function WarehousesPage() {
       width: 220,
       render: (_: any, r: WarehouseResponse) => (
         <Space>
-          {hasPermission(P.WarehouseUpdate, r.id) && <>
-          <Button
-            size="small"
-            onClick={() => {
-              setEditing(r);
-              form.setFieldsValue(r);
-              setModalOpen(true);
-            }}
-          >
-            Sửa
-          </Button>
+          {hasPermission(P.WarehouseUpdate, r.id) && (
           <Button size="small" onClick={() => handleToggleActive(r)}>
             {r.isActive ? 'Vô hiệu' : 'Kích hoạt'}
           </Button>
-          </>}
+          )}
           {hasPermission(P.WarehouseDelete, r.id) && <Popconfirm
             title={`Bạn có chắc chắn muốn xóa kho "${r.name}"?`}
             onConfirm={() => handleDelete(r)}

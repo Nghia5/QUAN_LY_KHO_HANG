@@ -4,6 +4,7 @@ import { PlusOutlined, ReloadOutlined } from '@ant-design/icons';
 import type { RoleResponse, PermissionResponse } from '../../types';
 import { rolesApi } from '../../api/services';
 import PermissionMatrix from '../../components/PermissionMatrix';
+import EditableCell from '../../components/EditableCell';
 import { permissionLabel } from '../../constants/permissions';
 
 export default function RolesPage() {
@@ -33,16 +34,53 @@ export default function RolesPage() {
 
 
 
+  const openEdit = (r: RoleResponse) => {
+    setEditing(r); form.setFieldsValue({ ...r, permissionIds: r.permissions.map(p => p.id) }); setModalOpen(true);
+  };
+
+  // Double-click a cell to edit it: save one field, keeping the others (permissions included).
+  const saveField = async (r: RoleResponse, patch: Partial<RoleResponse>) => {
+    const next = { ...r, ...patch };
+    try {
+      await rolesApi.update(r.id, {
+        name: next.name, description: next.description || undefined, isActive: next.isActive,
+        permissionIds: r.permissions.map(p => p.id),
+      });
+      message.success(`Đã cập nhật vai trò ${r.code}`);
+      fetchData();
+    } catch (err: any) {
+      message.error(err.response?.data?.message || 'Cập nhật thất bại');
+      throw err;
+    }
+  };
+
   const columns = [
     { title: 'ID', dataIndex: 'id', width: 60 },
     { title: 'Mã', dataIndex: 'code' },
-    { title: 'Tên', dataIndex: 'name' },
-    { title: 'Mô tả', dataIndex: 'description' },
-    { title: 'Quyền', dataIndex: 'permissions', render: (ps: PermissionResponse[]) => <Tooltip title={ps?.map(p => permissionLabel(p.code)).join(', ')}><Tag>{ps?.length || 0} quyền</Tag></Tooltip> },
-    { title: 'Trạng thái', dataIndex: 'isActive', render: (v: boolean) => <Tag color={v ? 'green' : 'red'}>{v ? 'Hoạt động' : 'Vô hiệu'}</Tag> },
     {
-      title: 'Thao tác', render: (_: any, r: RoleResponse) => (
-        <Button size="small" onClick={() => { setEditing(r); form.setFieldsValue({ ...r, permissionIds: r.permissions.map(p => p.id) }); setModalOpen(true); }}>Sửa</Button>
+      title: 'Tên', dataIndex: 'name',
+      render: (v: string, r: RoleResponse) => (
+        <EditableCell value={v} validate={x => (x ? null : 'Nhập tên vai trò')} onSave={name => saveField(r, { name })} />
+      ),
+    },
+    {
+      title: 'Mô tả', dataIndex: 'description',
+      render: (v: string, r: RoleResponse) => (
+        <EditableCell value={v} editor="textarea" onSave={description => saveField(r, { description })} />
+      ),
+    },
+    {
+      title: 'Quyền', dataIndex: 'permissions', render: (ps: PermissionResponse[], r: RoleResponse) => (
+        <Tooltip title={<>{ps?.map(p => permissionLabel(p.code)).join(', ')}<br /><i>Nhấp đúp để sửa quyền</i></>}>
+          <Tag className="editable-cell" style={{ cursor: 'pointer' }} onDoubleClick={() => openEdit(r)}>{ps?.length || 0} quyền</Tag>
+        </Tooltip>
+      ),
+    },
+    {
+      title: 'Trạng thái', dataIndex: 'isActive', render: (v: boolean, r: RoleResponse) => (
+        <EditableCell value={v} editor="switch" editable={r.code !== 'ADMIN'} onSave={isActive => saveField(r, { isActive })}>
+          <Tag color={v ? 'green' : 'red'}>{v ? 'Hoạt động' : 'Vô hiệu'}</Tag>
+        </EditableCell>
       ),
     },
   ];
