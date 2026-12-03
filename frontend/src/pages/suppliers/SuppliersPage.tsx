@@ -103,9 +103,9 @@ export default function SuppliersPage() {
     {
       title: 'Thao tác', render: (_: any, r: SupplierResponse) => (
         <Space>
-          <Popconfirm title="Xóa?" onConfirm={async () => { await suppliersApi.delete(r.id); message.success('Đã xóa'); fetchData(); }}>
+          {canManage && <Popconfirm title="Xóa?" onConfirm={async () => { await suppliersApi.delete(r.id); message.success('Đã xóa'); fetchData(); }}>
             <Button size="small" danger>Xóa</Button>
-          </Popconfirm>
+          </Popconfirm>}
         </Space>
       ),
     },

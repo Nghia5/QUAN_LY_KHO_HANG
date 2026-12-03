@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import {
   Table, Button, Space, Input, Tag, Modal, Form, InputNumber,
-  message, Popconfirm, Upload, Alert, Tooltip, Card, Select, Image, Avatar, Spin
+  App, Popconfirm, Upload, Alert, Tooltip, Card, Select, Image, Avatar, Spin
 } from 'antd';
 import {
   PlusOutlined, ReloadOutlined, CheckCircleOutlined, StopOutlined, DeleteOutlined,
@@ -17,7 +17,20 @@ import { imageSrc, uploadImage, validateImage, IMAGE_ACCEPT } from '../../utils/
 // Shown when a stored picture can no longer be loaded.
 const NO_IMAGE = 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="56" height="56"><rect width="56" height="56" fill="%23f0f0f0"/></svg>';
 
+/** Lấy thông báo lỗi dễ đọc từ response (ProblemDetails / ValidationProblemDetails). */
+function apiErrorMessage(err: any, fallback: string): string {
+  const data = err?.response?.data;
+  if (err?.response?.status === 409 && /SKU/i.test(data?.detail || '')) {
+    return 'Mã SKU này đã tồn tại. Vui lòng dùng mã khác.';
+  }
+  if (data?.errors) {
+    return Object.values(data.errors as Record<string, string[]>).flat().join(' ');
+  }
+  return data?.detail || data?.message || data?.title || fallback;
+}
+
 export default function ProductsPage() {
+  const { message } = App.useApp();
   const { hasGlobalPermission } = useAuth();
   const canManage = hasGlobalPermission(P.ProductManage);
   const [data, setData] = useState<ProductResponse[]>([]);
@@ -100,7 +113,7 @@ export default function ProductsPage() {
       message.success(`Đã cập nhật sản phẩm ${record.sku}`);
       fetchData();
     } catch (err: any) {
-      message.error(err.response?.data?.message || 'Cập nhật thất bại');
+      message.error(apiErrorMessage(err, 'Cập nhật thất bại'));
       throw err;
     }
   };
@@ -123,7 +136,12 @@ export default function ProductsPage() {
       setUploadedImageUrl('');
       fetchData();
     } catch (err: any) {
-      message.error(err.response?.data?.message || 'Lưu thông tin thất bại');
+      const msg = apiErrorMessage(err, 'Lưu thông tin thất bại');
+      if (err.response?.status === 409) {
+        // Hiện lỗi ngay tại ô SKU để người dùng sửa luôn
+        modalForm.setFields([{ name: 'sku', errors: [msg] }]);
+      }
+      message.error(msg);
     }
   };
 
@@ -364,7 +382,7 @@ export default function ProductsPage() {
   return (
     <div>
       <Card
-        title="📦 Quản lý Sản phẩm (Master Data)"
+        title="Danh sách sản phẩm"
         extra={
           <Space>
             <Button icon={<ReloadOutlined />} onClick={fetchData}>

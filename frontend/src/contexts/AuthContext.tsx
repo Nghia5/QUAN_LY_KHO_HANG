@@ -1,7 +1,15 @@
 import { createContext, useContext, useState, useEffect, useCallback, useMemo, type ReactNode } from 'react';
 import type { AuthUserSummary, CurrentUserProfile } from '../types';
 import { authApi, rolesApi } from '../api/services';
-import type { AccessRule } from '../constants/permissions';
+import { PERMISSION_MODULES, type AccessRule } from '../constants/permissions';
+
+/**
+ * Quyền nghiệp vụ kho: backend (WarehouseAccess.cs) chỉ công nhận khi được gán vai trò THEO KHO
+ * (trừ ADMIN). Vai trò hệ thống không mở các quyền này, nên giao diện cũng không được tính.
+ */
+const WAREHOUSE_SCOPED = new Set(
+  PERMISSION_MODULES.filter(m => m.scope === 'warehouse').flatMap(m => m.permissions.map(p => p.code))
+);
 
 type AuthUser = AuthUserSummary & Partial<Omit<CurrentUserProfile, keyof AuthUserSummary>>;
 
@@ -78,11 +86,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     const hasGlobalPermission = (perm: string) => isAdmin || global.has(perm);
     const hasPermission = (perm: string, warehouseId?: number) => {
-      if (hasGlobalPermission(perm)) return true;
+      if (isAdmin) return true;
+      if (!WAREHOUSE_SCOPED.has(perm) && global.has(perm)) return true;
       return byWarehouse.some(w => (warehouseId === undefined || w.warehouseId === warehouseId) && w.permissions.includes(perm));
     };
     const warehousesWith = (perm: string) =>
-      hasGlobalPermission(perm) ? null : byWarehouse.filter(w => w.permissions.includes(perm)).map(w => w.warehouseId);
+      isAdmin || (!WAREHOUSE_SCOPED.has(perm) && global.has(perm)) ? null : byWarehouse.filter(w => w.permissions.includes(perm)).map(w => w.warehouseId);
     const canAccess = (rule: AccessRule) => {
       if (!user) return false;
       if (rule === 'all') return true;

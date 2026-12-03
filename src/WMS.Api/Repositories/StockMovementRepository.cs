@@ -18,6 +18,9 @@ public interface IStockMovementRepository
 
     Task<PagedResult<StockReportRow>> GetStockReportAsync(StockReportQuery query, CancellationToken cancellationToken);
 
+    /// <summary>Receipt / issue totals per local day for the last <paramref name="days"/> days (read-only).</summary>
+    Task<IReadOnlyList<DailyMovementRow>> GetDailyAsync(int days, int? warehouseId, int utcOffsetMinutes, CancellationToken cancellationToken);
+
     Task<int> CountByWarehouseAsync(int warehouseId, CancellationToken cancellationToken);
 
     Task<int> CountByLocationAsync(int locationId, CancellationToken cancellationToken);
@@ -220,6 +223,41 @@ public sealed class StockMovementRepository(WmsDbContext dbContext, WarehouseAcc
         public decimal InQuantity { get; init; }
         public decimal OutQuantity { get; init; }
         public decimal ClosingQuantity { get; init; }
+    }
+
+    public async Task<IReadOnlyList<DailyMovementRow>> GetDailyAsync(
+        int days, int? warehouseId, int utcOffsetMinutes, CancellationToken cancellationToken)
+    {
+        var offset = TimeSpan.FromMinutes(utcOffsetMinutes);
+        var todayLocal = (DateTime.UtcNow + offset).Date;
+        var firstDayLocal = todayLocal.AddDays(-(days - 1));
+        var fromUtc = DateTime.SpecifyKind(firstDayLocal - offset, DateTimeKind.Utc);
+
+        var movements = (access?.Filter(Movements, m => m.WarehouseId) ?? Movements)
+            .Where(movement => movement.CreatedAt >= fromUtc
+                && (movement.MovementType == MovementType.Receipt || movement.MovementType == MovementType.Issue));
+        if (warehouseId is { } id)
+        {
+            movements = movements.Where(movement => movement.WarehouseId == id);
+        }
+
+        var totals = await movements
+            .GroupBy(movement => movement.CreatedAt.AddMinutes(utcOffsetMinutes).Date)
+            .Select(group => new
+            {
+                Day = group.Key,
+                In = group.Sum(m => m.MovementType == MovementType.Receipt ? m.Quantity : 0m),
+                Out = group.Sum(m => m.MovementType == MovementType.Issue ? -m.Quantity : 0m)
+            })
+            .ToListAsync(cancellationToken);
+
+        var byDay = totals.ToDictionary(t => t.Day.Date);
+        return Enumerable.Range(0, days)
+            .Select(i => firstDayLocal.AddDays(i))
+            .Select(day => byDay.TryGetValue(day, out var t)
+                ? new DailyMovementRow(day, t.In, t.Out)
+                : new DailyMovementRow(day, 0m, 0m))
+            .ToList();
     }
 
     public Task<int> CountByWarehouseAsync(int warehouseId, CancellationToken cancellationToken) =>

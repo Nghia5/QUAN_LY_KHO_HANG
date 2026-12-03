@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useMemo } from 'react';
 import {
   Table, Button, Space, Input, Select, Drawer, Descriptions, App,
   Divider, Steps, Modal, Form, InputNumber, Card, Tag
@@ -9,28 +9,38 @@ import {
 } from '@ant-design/icons';
 import type {
   StockTransferSummary, StockTransferDetail, WarehouseResponse,
-  ProductResponse, LocationResponse
+  InventoryResponse, LocationResponse
 } from '../../types';
 import {
-  stockTransfersApi, warehousesApi, productsApi, locationsApi, extractItems
+  stockTransfersApi, warehousesApi, locationsApi, extractItems
 } from '../../api/services';
+import { loadWarehouseStock, stockProductOptions, stockBinsFor } from '../../utils/warehouseStock';
 import { Can } from '../../components/Access';
+import { useAuth } from '../../contexts/AuthContext';
+import { canEditAttachments } from '../../constants/documentPermissions';
+import { useNavigate } from 'react-router-dom';
+import { SwapOutlined as PanelIcon } from '@ant-design/icons';
+import { KpiRow, StatusTabs, DetailPanel, InfoCards, ListDetailLayout, useStatusCounts, fmtDate } from '../../components/Workspace';
 import { P } from '../../constants/permissions';
 import { StatusTag, DocumentActions } from '../../components/DocumentActions';
 import { DocumentAttachments } from '../../components/DocumentAttachments';
 import { exportToCsv, printDocument } from '../../utils/exportReceipt';
 
 export default function StockTransfersPage() {
+  const { hasPermission } = useAuth();
   const { message, modal } = App.useApp();
   const [data, setData] = useState<StockTransferSummary[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(false);
   const [warehouses, setWarehouses] = useState<WarehouseResponse[]>([]);
-  const [products, setProducts] = useState<ProductResponse[]>([]);
-  const [sourceLocations, setSourceLocations] = useState<LocationResponse[]>([]);
+  const [sourceStock, setSourceStock] = useState<InventoryResponse[]>([]);
+  const [sourceStockLoading, setSourceStockLoading] = useState(false);
   const [destLocations, setDestLocations] = useState<LocationResponse[]>([]);
 
   const [params, setParams] = useState<Record<string, any>>({ page: 1, pageSize: 20 });
+  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const navigate = useNavigate();
+  const counts = useStatusCounts(stockTransfersApi.list as any, ["Completed","InTransit","PendingApproval"], {}, data);
   const [detail, setDetail] = useState<StockTransferDetail | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
 
@@ -55,7 +65,6 @@ export default function StockTransfersPage() {
 
   useEffect(() => {
     warehousesApi.list({ pageSize: 100 }).then(r => setWarehouses(extractItems(r.data))).catch(() => setWarehouses([]));
-    productsApi.list({ pageSize: 100 }).then(r => setProducts(extractItems(r.data))).catch(() => setProducts([]));
   }, []);
 
   useEffect(() => {
@@ -63,13 +72,38 @@ export default function StockTransfersPage() {
   }, [fetchData]);
 
   // Load vị trí khi chọn kho nguồn / đích
+  // Tồn kho của kho nguồn → chỉ cho chọn sản phẩm đang có hàng ở kho đó
   useEffect(() => {
-    if (selectedSourceWh) {
-      locationsApi.list(selectedSourceWh, { pageSize: 100 }).then(r => setSourceLocations(extractItems(r.data))).catch(() => setSourceLocations([]));
-    } else {
-      setSourceLocations([]);
+    if (!selectedSourceWh) {
+      setSourceStock([]);
+      return;
     }
+    let cancelled = false;
+    setSourceStockLoading(true);
+    loadWarehouseStock(selectedSourceWh)
+      .then(rows => { if (!cancelled) setSourceStock(rows); })
+      .catch(() => {
+        if (!cancelled) {
+          setSourceStock([]);
+          message.error('Không thể tải tồn kho của kho nguồn');
+        }
+      })
+      .finally(() => { if (!cancelled) setSourceStockLoading(false); });
+    return () => { cancelled = true; };
   }, [selectedSourceWh]);
+
+  const productOptions = useMemo(() => stockProductOptions(sourceStock), [sourceStock]);
+
+  const watchedLines: any[] = Form.useWatch('lines', createForm) || [];
+  const sourceBinsFor = (productId?: number) => stockBinsFor(sourceStock, productId);
+
+  /** Chỉ Bin đang hoạt động mới nhận hàng (yêu cầu của backend). */
+  const destBinOptions = useMemo(
+    () => destLocations
+      .filter(l => l.type === 'Bin' && l.isActive)
+      .map(l => ({ value: l.id, label: `${l.code} - ${l.name}` })),
+    [destLocations]
+  );
 
   useEffect(() => {
     if (selectedDestWh) {
@@ -192,8 +226,8 @@ export default function StockTransfersPage() {
         note: values.note,
         lines: (values.lines || []).map((l: any) => ({
           productId: l.productId,
-          sourceLocationId: l.sourceLocationId,
-          destinationLocationId: l.destinationLocationId,
+          fromLocationId: l.sourceLocationId,
+          toLocationId: l.destinationLocationId,
           quantity: Number(l.quantity),
           note: l.note,
         })),
@@ -203,7 +237,11 @@ export default function StockTransfersPage() {
       createForm.resetFields();
       fetchData();
     } catch (err: any) {
-      message.error(err.response?.data?.message || 'Không thể tạo phiếu chuyển kho');
+      const data = err.response?.data;
+      const validationErrors = data?.errors
+        ? Object.values(data.errors as Record<string, string[]>).flat().join(' ')
+        : undefined;
+      message.error(validationErrors || data?.detail || data?.message || data?.title || 'Không thể tạo phiếu chuyển kho');
     }
   };
 
@@ -240,10 +278,21 @@ export default function StockTransfersPage() {
     },
   ];
 
+  const selected = data.find(r => r.id === selectedId) ?? data[0];
+
   return (
     <div>
+      <KpiRow items={[
+        { title: 'Tổng phiếu chuyển', value: counts[''], hint: 'phiếu trong hệ thống' },
+        { title: 'Hoàn tất', value: counts.Completed, hint: 'phiếu đã nhận đủ' },
+        { title: 'Đang vận chuyển', value: counts.InTransit, hint: 'phiếu chưa nhập kho đích', tone: counts.InTransit ? 'info' : undefined },
+        { title: 'Chờ duyệt', value: counts.PendingApproval, hint: 'phiếu cần xác nhận', tone: counts.PendingApproval ? 'warning' : undefined },
+      ]} />
+
+      <ListDetailLayout list={<>
       <Card
-        title="🔄 Quản lý Chuyển Kho (Stock Transfers)"
+        className="wms-list-card"
+        title="Danh sách phiếu chuyển kho"
         extra={
           <Space>
             <Button icon={<ReloadOutlined />} onClick={fetchData} />
@@ -253,6 +302,8 @@ export default function StockTransfersPage() {
               icon={<PlusOutlined />}
               onClick={() => {
                 createForm.resetFields();
+                setSelectedSourceWh(null);
+                setSelectedDestWh(null);
                 createForm.setFieldsValue({
                   lines: [{ quantity: 1 }]
                 });
@@ -266,6 +317,11 @@ export default function StockTransfersPage() {
         }
         style={{ marginBottom: 16 }}
       >
+        <StatusTabs
+          value={params.status ?? ''}
+          onChange={k => setParams(prev => ({ ...prev, status: k || undefined, page: 1 }))}
+          items={[{ key: '', label: 'Tất cả', count: counts[''] }, { key: 'PendingApproval', label: 'Chờ duyệt', count: counts.PendingApproval }, { key: 'InTransit', label: 'Đang vận chuyển', count: counts.InTransit }, { key: 'Completed', label: 'Hoàn tất', count: counts.Completed }]}
+        />
         <Space wrap>
           <Input.Search
             placeholder="Tìm theo số phiếu..."
@@ -288,6 +344,9 @@ export default function StockTransfersPage() {
         columns={columns}
         dataSource={data}
         loading={loading}
+        scroll={{ x: 900 }}
+        rowClassName={(r) => (r.id === selected?.id ? 'wms-row-selected' : '')}
+        onRow={(r) => ({ onClick: () => setSelectedId(r.id), style: { cursor: 'pointer' } })}
         pagination={{
           current: params.page,
           pageSize: params.pageSize,
@@ -297,10 +356,33 @@ export default function StockTransfersPage() {
         }}
         onChange={(p) => setParams(prev => ({ ...prev, page: p.current || 1, pageSize: p.pageSize || 20 }))}
       />
+      </>} detail={
+        <DetailPanel
+          title="Theo dõi giao nhận"
+          icon={<PanelIcon />}
+          heading={selected?.documentNo}
+          sub={selected ? (selected.isInternal ? 'Chuyển nội bộ trong kho' : 'Chuyển giữa hai kho') : undefined}
+          tag={selected && <StatusTag status={selected.status} />}
+          fields={selected ? [
+              { label: 'Kho nguồn', value: selected.sourceWarehouseCode },
+              { label: 'Kho đích', value: selected.destinationWarehouseCode },
+              { label: 'Số dòng hàng', value: selected.lineCount },
+              { label: 'Tổng số lượng', value: selected.totalQuantity?.toLocaleString('vi-VN') },
+              { label: 'Ngày tạo', value: fmtDate(selected.createdAt, true) },
+            ] : []}
+          actions={selected && <Button icon={<EyeOutlined />} onClick={() => showDetail(selected.id)}>Xem / xử lý phiếu</Button>}
+          emptyText="Chưa có dữ liệu"
+        />
+      } />
+
+      <InfoCards items={[
+        { title: 'Lộ trình giao nhận', lines: ['Tạo phiếu → Duyệt → Lấy hàng → Xuất khỏi kho nguồn → Nhận tại kho đích', 'Hàng được giữ chỗ tại kho nguồn cho đến khi xuất đi.'] },
+        { title: 'Tồn kho theo vị trí', lines: ['Chỉ chuyển được hàng đang có tại ô chứa nguồn.'], link: { label: 'Xem tồn kho', onClick: () => navigate('/inventory') } },
+      ]} />
 
       {/* Modal Tạo Phiếu Chuyển Kho */}
       <Modal
-        title="🔄 Tạo Phiếu Chuyển Kho Mới"
+        title="Tạo phiếu chuyển kho"
         open={createModalOpen}
         onCancel={() => setCreateModalOpen(false)}
         onOk={() => createForm.submit()}
@@ -318,7 +400,14 @@ export default function StockTransfersPage() {
               <Select
                 placeholder="Chọn kho nguồn"
                 options={(warehouses || []).map(w => ({ value: w.id, label: `${w.name} (${w.code})` }))}
-                onChange={(val) => setSelectedSourceWh(val)}
+                onChange={(val) => {
+                  setSelectedSourceWh(val);
+                  // Đổi kho nguồn → bỏ sản phẩm / vị trí đi đã chọn của kho cũ
+                  const lines = createForm.getFieldValue('lines') || [];
+                  createForm.setFieldsValue({
+                    lines: lines.map((l: any) => ({ ...l, productId: undefined, sourceLocationId: undefined })),
+                  });
+                }}
               />
             </Form.Item>
 
@@ -349,7 +438,11 @@ export default function StockTransfersPage() {
           <Form.List name="lines">
             {(fields, { add, remove }) => (
               <>
-                {fields.map(({ key, name, ...restField }) => (
+                {fields.map(({ key, name, ...restField }) => {
+                  const line = watchedLines[name] || {};
+                  const bins = sourceBinsFor(line.productId);
+                  const binAvailable = bins.find(b => b.locationId === line.sourceLocationId)?.availableQuantity;
+                  return (
                   <div key={key} style={{ display: 'flex', gap: 12, alignItems: 'center', marginBottom: 12, background: '#fafafa', padding: 10, borderRadius: 6 }}>
                     <Form.Item
                       {...restField}
@@ -358,10 +451,17 @@ export default function StockTransfersPage() {
                       style={{ flex: 3, margin: 0 }}
                     >
                       <Select
-                        placeholder="Chọn sản phẩm"
+                        placeholder={selectedSourceWh ? 'Chọn sản phẩm' : 'Chọn kho nguồn trước'}
                         showSearch
                         optionFilterProp="label"
-                        options={(products || []).map(p => ({ value: p.id, label: `${p.sku} - ${p.name}` }))}
+                        disabled={!selectedSourceWh}
+                        loading={sourceStockLoading}
+                        notFoundContent={sourceStockLoading ? 'Đang tải...' : 'Kho này không có sản phẩm còn hàng'}
+                        options={productOptions}
+                        onChange={() => {
+                          // Đổi sản phẩm → vị trí lấy hàng cũ có thể không còn chứa sản phẩm này
+                          createForm.setFieldValue(['lines', name, 'sourceLocationId'], undefined);
+                        }}
                       />
                     </Form.Item>
 
@@ -372,21 +472,35 @@ export default function StockTransfersPage() {
                       style={{ flex: 3, margin: 0 }}
                     >
                       <Select
-                        placeholder="Vị trí lấy hàng"
-                        options={(sourceLocations || []).map(l => ({ value: l.id, label: `${l.code} - ${l.name}` }))}
-                        disabled={!selectedSourceWh}
+                        placeholder={line.productId ? 'Vị trí lấy hàng' : 'Chọn sản phẩm trước'}
+                        options={bins.map(b => ({
+                          value: b.locationId,
+                          label: `${b.locationCode} (khả dụng: ${b.availableQuantity.toLocaleString()})`,
+                        }))}
+                        notFoundContent="Không có vị trí nào còn hàng"
+                        disabled={!line.productId}
                       />
                     </Form.Item>
 
                     <Form.Item
                       {...restField}
                       name={[name, 'destinationLocationId']}
-                      rules={[{ required: true, message: 'Vui lòng chọn vị trí đến' }]}
+                      dependencies={[['lines', name, 'sourceLocationId']]}
+                      rules={[
+                        { required: true, message: 'Vui lòng chọn vị trí đến' },
+                        {
+                          validator: (_, value) =>
+                            value && value === line.sourceLocationId
+                              ? Promise.reject(new Error('Vị trí đến phải khác vị trí đi'))
+                              : Promise.resolve(),
+                        },
+                      ]}
                       style={{ flex: 3, margin: 0 }}
                     >
                       <Select
                         placeholder="Vị trí cất hàng"
-                        options={(destLocations || []).map(l => ({ value: l.id, label: `${l.code} - ${l.name}` }))}
+                        options={destBinOptions}
+                        notFoundContent="Kho đích chưa có Bin nào đang hoạt động"
                         disabled={!selectedDestWh}
                       />
                     </Form.Item>
@@ -394,15 +508,25 @@ export default function StockTransfersPage() {
                     <Form.Item
                       {...restField}
                       name={[name, 'quantity']}
-                      rules={[{ required: true, message: 'SL' }]}
+                      dependencies={[['lines', name, 'sourceLocationId']]}
+                      rules={[
+                        { required: true, message: 'SL' },
+                        {
+                          validator: (_, value) =>
+                            binAvailable !== undefined && value > binAvailable
+                              ? Promise.reject(new Error(`Tối đa ${binAvailable.toLocaleString()}`))
+                              : Promise.resolve(),
+                        },
+                      ]}
                       style={{ flex: 2, margin: 0 }}
                     >
-                      <InputNumber min={1} placeholder="Số lượng" style={{ width: '100%' }} />
+                      <InputNumber min={1} max={binAvailable} placeholder="Số lượng" style={{ width: '100%' }} />
                     </Form.Item>
 
                     <Button type="text" danger icon={<DeleteOutlined />} onClick={() => remove(name)} />
                   </div>
-                ))}
+                  );
+                })}
                 <Button type="dashed" onClick={() => add()} block icon={<PlusOutlined />}>
                   Thêm dòng chuyển kho
                 </Button>
@@ -457,8 +581,8 @@ export default function StockTransfersPage() {
               pagination={false}
               columns={[
                 { title: 'Sản phẩm', render: (_: any, r: any) => `${r.productSku} - ${r.productName}` },
-                { title: 'Vị trí đi', dataIndex: 'sourceLocationCode' },
-                { title: 'Vị trí đến', dataIndex: 'destinationLocationCode' },
+                { title: 'Vị trí đi', dataIndex: 'fromLocationCode' },
+                { title: 'Vị trí đến', dataIndex: 'toLocationCode' },
                 { title: 'SL chuyển', dataIndex: 'quantity', render: (v: number) => v?.toLocaleString() },
               ]}
             />
@@ -467,13 +591,14 @@ export default function StockTransfersPage() {
             <DocumentActions
               availableActions={detail.availableActions}
               onAction={handleAction}
+              doc={{ kind: 'Transfer', warehouseId: detail.sourceWarehouseId, destinationWarehouseId: detail.destinationWarehouseId }}
             />
 
             <Divider orientation="left">Tệp đính kèm (Biên bản vận chuyển, phiếu điều chuyển)</Divider>
             <DocumentAttachments
               documentType="Transfer"
               documentId={detail.id}
-              readonly={detail.status === 'Completed' || detail.status === 'Cancelled'}
+              readonly={detail.status === 'Completed' || detail.status === 'Cancelled' || !canEditAttachments(hasPermission, { kind: 'Transfer', warehouseId: detail.sourceWarehouseId, destinationWarehouseId: detail.destinationWarehouseId })}
             />
           </>
         )}

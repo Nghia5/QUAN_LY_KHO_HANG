@@ -209,7 +209,7 @@ export default function FilesPage() {
       </Row>
 
       <Card
-        title="📁 Quản lý Tệp tin & Chứng từ lưu trữ (File Management)"
+        title="Tệp tin & chứng từ lưu trữ"
         extra={
           <Space>
             <Button icon={<ReloadOutlined />} onClick={fetchData}>Làm mới</Button>
@@ -262,7 +262,7 @@ export default function FilesPage() {
 
       {/* Modal Tải Lên Tệp Mới */}
       <Modal
-        title="📤 Tải lên Tệp tin mới"
+        title="Tải lên tệp tin mới"
         open={uploadModalOpen}
         onCancel={() => setUploadModalOpen(false)}
         onOk={() => uploadForm.submit()}

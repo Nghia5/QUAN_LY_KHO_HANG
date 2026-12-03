@@ -16,20 +16,23 @@ import {
   SwapOutlined,
 } from '@ant-design/icons';
 import type { DocumentAction, DocumentStatus } from '../types';
+import { useAuth } from '../contexts/AuthContext';
+import { canDoDocumentAction, type DocumentScope } from '../constants/documentPermissions';
 
-const statusColors: Record<string, string> = {
-  Draft: 'default',
-  PendingApproval: 'processing',
-  Submitted: 'processing',
-  Approved: 'blue',
-  Rejected: 'error',
-  Completed: 'success',
-  Cancelled: 'default',
-  InProgress: 'warning',
-  Adjusted: 'cyan',
-  Picked: 'gold',
-  InTransit: 'orange',
-  Received: 'geekblue',
+// Pill màu nhạt + chấm tròn theo Figma: [nền, chữ]
+const statusColors: Record<string, [string, string]> = {
+  Draft: ['#F1F4F8', '#6C7B8F'],
+  PendingApproval: ['#EAF1FD', '#3B6FD9'],
+  Submitted: ['#EAF1FD', '#3B6FD9'],
+  Approved: ['#E6F4FF', '#1F6FD1'],
+  Rejected: ['#FDECEC', '#D14343'],
+  Completed: ['#E8F5F1', '#0B8A76'],
+  Cancelled: ['#F1F4F8', '#8A98AB'],
+  InProgress: ['#FFF4E5', '#D97706'],
+  Adjusted: ['#E6F7F9', '#0E7C8A'],
+  Picked: ['#FFF7E0', '#B7791F'],
+  InTransit: ['#FFF1E6', '#C2580C'],
+  Received: ['#EEF0FD', '#4F5BD5'],
 };
 
 const statusLabels: Record<string, string> = {
@@ -48,9 +51,14 @@ const statusLabels: Record<string, string> = {
 };
 
 export function StatusTag({ status }: { status: DocumentStatus | string }) {
-  const color = statusColors[status] || 'default';
+  const [bg, fg] = statusColors[status] || statusColors.Draft;
   const label = statusLabels[status] || status;
-  return <Tag color={color}>{label}</Tag>;
+  return (
+    <Tag style={{ background: bg, color: fg, border: 'none', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+      <span style={{ width: 6, height: 6, borderRadius: 999, background: fg }} />
+      {label}
+    </Tag>
+  );
 }
 
 interface ActionMeta {
@@ -161,18 +169,27 @@ interface Props {
   actions?: (DocumentAction | string)[];
   availableActions?: (DocumentAction | string)[];
   onAction: (action: string, reason?: string) => Promise<void>;
+  /** Chứng từ + kho để lọc thao tác theo quyền của người dùng. */
+  doc?: DocumentScope;
 }
 
-export function DocumentActions({ actions, availableActions, onAction }: Props) {
+export function DocumentActions({ actions, availableActions, onAction, doc }: Props) {
+  const { hasPermission } = useAuth();
   const [reason, setReason] = useState('');
   const [acting, setActing] = useState('');
 
-  const rawList = actions || availableActions || [];
+  const statusList = actions || availableActions || [];
+  // Backend trả thao tác theo trạng thái; chỉ giữ lại thao tác tài khoản có quyền thực hiện.
+  const rawList = doc
+    ? statusList.filter(item => canDoDocumentAction(hasPermission, doc, typeof item === 'string' ? item : item.action))
+    : statusList;
 
   if (!rawList.length) {
     return (
       <span style={{ color: '#8c8c8c', fontSize: 13, fontStyle: 'italic' }}>
-        Không có thao tác nào khả dụng cho trạng thái hiện tại.
+        {statusList.length
+          ? 'Tài khoản của bạn chỉ có quyền xem phiếu này, không được thực hiện thao tác xử lý.'
+          : 'Không có thao tác nào khả dụng cho trạng thái hiện tại.'}
       </span>
     );
   }

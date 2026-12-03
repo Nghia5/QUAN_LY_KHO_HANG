@@ -37,6 +37,21 @@ public sealed class StockMovementsController(IStockMovementRepository repository
         Ok(await repository.GetByIdAsync(id, cancellationToken) ?? throw new NotFoundException("Stock movement", id));
 
     /// <summary>
+    /// Daily receipt / issue totals for the dashboard chart (read-only). Days are local days
+    /// shifted by <paramref name="utcOffsetMinutes"/> (default +07:00).
+    /// </summary>
+    [HttpGet("daily")]
+    [WarehousePermission(Permissions.StockMovementView)]
+    [ProducesResponseType<IReadOnlyList<DailyMovementRow>>(StatusCodes.Status200OK)]
+    public async Task<ActionResult<IReadOnlyList<DailyMovementRow>>> Daily(
+        [FromQuery] int days = 7,
+        [FromQuery] int? warehouseId = null,
+        [FromQuery] int utcOffsetMinutes = 420,
+        CancellationToken cancellationToken = default) =>
+        Ok(await repository.GetDailyAsync(
+            Math.Clamp(days, 1, 90), warehouseId, Math.Clamp(utcOffsetMinutes, -720, 840), cancellationToken));
+
+    /// <summary>
     /// Stock report "Nhập - Xuất - Tồn" for [from, to): opening, in, out and closing quantity
     /// per product and warehouse.
     /// </summary>

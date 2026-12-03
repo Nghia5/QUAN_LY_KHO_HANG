@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using WMS.Api.Authorization;
 using WMS.Api.Common;
 using WMS.Api.Dtos.Files;
 using WMS.Api.Exceptions;
@@ -59,7 +60,9 @@ public sealed class FilesController(IFileStorageService fileStorageService, ICur
         WarehouseDocumentType documentType, int documentId, CancellationToken cancellationToken) =>
         Ok(await fileStorageService.ListDocumentAttachmentsAsync(documentType, documentId, cancellationToken));
 
+    /// <summary>Toàn bộ tệp trong hệ thống — chỉ quản trị viên (khớp trang Quản lý tệp tin).</summary>
     [HttpGet]
+    [Authorize(Policy = ActiveAdminRequirement.PolicyName)]
     public async Task<ActionResult<IReadOnlyList<DocumentAttachmentResponse>>> ListAll(CancellationToken cancellationToken) =>
         Ok(await fileStorageService.ListAllAsync(cancellationToken));
 

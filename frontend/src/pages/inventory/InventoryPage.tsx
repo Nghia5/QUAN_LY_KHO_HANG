@@ -9,14 +9,19 @@ import {
 } from '@ant-design/icons';
 import type { InventoryResponse, WarehouseResponse } from '../../types';
 import { inventoryApi, warehousesApi, stockAdjustmentsApi, extractItems } from '../../api/services';
+import { ADJUSTMENT_REASON_OPTIONS } from '../../constants/adjustmentReasons';
 import { Can } from '../../components/Access';
 import { P } from '../../constants/permissions';
 import axios from 'axios';
 
-const stockStatusMap: Record<number, { text: string; color: string }> = {
-  1: { text: 'Đủ hàng', color: 'green' },
-  2: { text: 'Tồn thấp', color: 'orange' },
-  3: { text: 'Hết hàng', color: 'red' },
+// API trả enum dạng chuỗi (InStock/LowStock/OutOfStock); giữ cả khóa số cho an toàn
+const stockStatusMap: Record<string | number, { text: string; color: string }> = {
+  1: { text: 'Đủ hàng', color: 'success' },
+  2: { text: 'Tồn thấp', color: 'warning' },
+  3: { text: 'Hết hàng', color: 'error' },
+  InStock: { text: 'Đủ hàng', color: 'success' },
+  LowStock: { text: 'Tồn thấp', color: 'warning' },
+  OutOfStock: { text: 'Hết hàng', color: 'error' },
 };
 
 export default function InventoryPage() {
@@ -66,7 +71,7 @@ export default function InventoryPage() {
     try {
       await stockAdjustmentsApi.create({
         warehouseId: warehouseId,
-        reasonCode: values.reasonCode ?? 2,
+        reasonCode: values.reasonCode ?? 'DataCorrection',
         reason: values.reason || 'Điều chỉnh tồn kho hàng loạt theo danh sách chọn',
         note: values.note,
         lines: selectedItems.map(item => ({
@@ -82,7 +87,11 @@ export default function InventoryPage() {
       bulkForm.resetFields();
       fetchData();
     } catch (err: any) {
-      message.error(err.response?.data?.message || 'Không thể tạo phiếu điều chỉnh hàng loạt');
+      const errData = err.response?.data;
+      message.error(
+        (errData?.errors && Object.values(errData.errors as Record<string, string[]>).flat().join(' '))
+        || errData?.detail || errData?.message || 'Không thể tạo phiếu điều chỉnh hàng loạt'
+      );
     } finally {
       setBulkSubmitting(false);
     }
@@ -153,9 +162,9 @@ export default function InventoryPage() {
       title: 'Trạng thái',
       dataIndex: 'stockStatus',
       width: 120,
-      render: (v: number) => {
+      render: (v: number | string) => {
         const s = stockStatusMap[v];
-        return <Tag color={s?.color}>{s?.text || v}</Tag>;
+        return <Tag color={s?.color}>● {s?.text || v}</Tag>;
       }
     },
   ];
@@ -163,7 +172,7 @@ export default function InventoryPage() {
   return (
     <div>
       <Card
-        title="📊 Báo cáo & Quản lý Tồn kho (Inventory Master)"
+        title="Tồn kho chi tiết"
         extra={<Button icon={<ReloadOutlined />} onClick={fetchData}>Làm mới</Button>}
         style={{ marginBottom: 16 }}
       >
@@ -276,17 +285,10 @@ export default function InventoryPage() {
           <Form.Item
             name="reasonCode"
             label="Phân loại lý do"
-            initialValue={2}
+            initialValue="DataCorrection"
             rules={[{ required: true }]}
           >
-            <Select
-              options={[
-                { value: 0, label: 'Hư hỏng / Hỏng hóc' },
-                { value: 1, label: 'Mất mát / Thất thoát' },
-                { value: 2, label: 'Sửa lỗi kiểm kê định kỳ' },
-                { value: 4, label: 'Khác' },
-              ]}
-            />
+            <Select options={ADJUSTMENT_REASON_OPTIONS} />
           </Form.Item>
 
           <Form.Item

@@ -120,6 +120,11 @@ export const stockMovementsApi = {
   list: (params?: Record<string, unknown>) => api.get<PagedResult<StockMovementResponse>>('/stock-movements', { params }),
   get: (id: number) => api.get<StockMovementResponse>(`/stock-movements/${id}`),
   report: (params: Record<string, unknown>) => api.get<PagedResult<StockReportRow>>('/stock-movements/report', { params }),
+  /** Tổng nhập / xuất theo ngày (chỉ đọc) cho biểu đồ Dashboard. */
+  daily: (params: { days: number; warehouseId?: number }) =>
+    api.get<{ date: string; inQuantity: number; outQuantity: number }[]>('/stock-movements/daily', {
+      params: { ...params, utcOffsetMinutes: -new Date().getTimezoneOffset() },
+    }),
 };
 
 /* ── Goods Receipts ── */

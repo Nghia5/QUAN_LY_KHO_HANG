@@ -191,7 +191,7 @@ export default function LocationsPage() {
   return (
     <div>
       <Card
-        title="📍 Cấu trúc Vị trí kho (Zone > Rack > Shelf > Bin)"
+        title="Cấu trúc vị trí kho"
         extra={
           <Space>
             <Select
@@ -230,7 +230,7 @@ export default function LocationsPage() {
 
       <Row gutter={[16, 16]}>
         <Col span={8}>
-          <Card title="🌳 Sơ đồ Cây vị trí kho" style={{ height: '100%', minHeight: 450 }}>
+          <Card title="Sơ đồ cây vị trí" style={{ height: '100%', minHeight: 450 }}>
             {treeData.length > 0 ? (
               <Tree
                 showLine
@@ -246,7 +246,7 @@ export default function LocationsPage() {
         </Col>
 
         <Col span={16}>
-          <Card title="📋 Danh sách các vị trí">
+          <Card title="Danh sách vị trí">
             <Table
               rowKey="id"
               columns={columns}
@@ -260,7 +260,7 @@ export default function LocationsPage() {
 
       {/* Modal tạo vị trí kho */}
       <Modal
-        title="➕ Thêm vị trí kho mới"
+        title="Thêm vị trí kho mới"
         open={modalOpen}
         onCancel={() => setModalOpen(false)}
         onOk={() => form.submit()}

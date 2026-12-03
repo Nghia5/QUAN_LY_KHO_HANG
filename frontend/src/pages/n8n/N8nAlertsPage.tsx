@@ -407,14 +407,9 @@ export default function N8nAlertsPage() {
   return (
     <div>
       <div style={{ marginBottom: 20, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <div>
-          <Typography.Title level={3} style={{ margin: 0 }}>
-            ⚡ Tích hợp Tự động hóa N8N (W-17 & W-18)
-          </Typography.Title>
-          <Typography.Text type="secondary">
-            Cấu hình Webhook & Hệ thống cảnh báo kho tự động: Hết hàng, Sắp hết hạn, Duyệt chứng từ
-          </Typography.Text>
-        </div>
+        <Typography.Text type="secondary">
+          Sự kiện cảnh báo: Hết hàng · Sắp hết hạn · Duyệt chứng từ
+        </Typography.Text>
         <Space>
           <Space align="center" style={{ background: isSandbox ? '#f9f0ff' : '#f5f5f5', padding: '5px 12px', borderRadius: 6, border: `1px solid ${isSandbox ? '#d3adf7' : '#d9d9d9'}` }}>
             <ExperimentOutlined style={{ color: isSandbox ? '#722ed1' : '#8c8c8c', fontSize: 16 }} />

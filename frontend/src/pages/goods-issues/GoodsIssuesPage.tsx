@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useMemo } from 'react';
 import {
   Table, Button, Space, Input, Select, Drawer, Descriptions,
   Divider, Modal, Form, InputNumber, Card, Tag, App
@@ -9,27 +9,37 @@ import {
 } from '@ant-design/icons';
 import type {
   GoodsIssueSummary, GoodsIssueDetail, WarehouseResponse,
-  ProductResponse, LocationResponse
+  InventoryResponse
 } from '../../types';
 import {
-  goodsIssuesApi, warehousesApi, productsApi, locationsApi, extractItems
+  goodsIssuesApi, warehousesApi, extractItems
 } from '../../api/services';
+import { loadWarehouseStock, stockProductOptions, stockBinsFor } from '../../utils/warehouseStock';
 import { Can } from '../../components/Access';
+import { useAuth } from '../../contexts/AuthContext';
+import { canEditAttachments } from '../../constants/documentPermissions';
+import { useNavigate } from 'react-router-dom';
+import { ExportOutlined as PanelIcon } from '@ant-design/icons';
+import { KpiRow, StatusTabs, DetailPanel, InfoCards, ListDetailLayout, useStatusCounts, fmtDate } from '../../components/Workspace';
 import { P } from '../../constants/permissions';
 import { StatusTag, DocumentActions } from '../../components/DocumentActions';
 import { DocumentAttachments } from '../../components/DocumentAttachments';
 import { exportToCsv, printDocument } from '../../utils/exportReceipt';
 
 export default function GoodsIssuesPage() {
+  const { hasPermission } = useAuth();
   const { message, modal } = App.useApp();
   const [data, setData] = useState<GoodsIssueSummary[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(false);
   const [warehouses, setWarehouses] = useState<WarehouseResponse[]>([]);
-  const [products, setProducts] = useState<ProductResponse[]>([]);
-  const [locations, setLocations] = useState<LocationResponse[]>([]);
+  const [stock, setStock] = useState<InventoryResponse[]>([]);
+  const [stockLoading, setStockLoading] = useState(false);
 
   const [params, setParams] = useState<Record<string, any>>({ page: 1, pageSize: 20 });
+  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const navigate = useNavigate();
+  const counts = useStatusCounts(goodsIssuesApi.list as any, ["Completed","PendingApproval","Draft"], {}, data);
   const [detail, setDetail] = useState<GoodsIssueDetail | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
 
@@ -53,22 +63,34 @@ export default function GoodsIssuesPage() {
 
   useEffect(() => {
     warehousesApi.list({ pageSize: 100 }).then(r => setWarehouses(extractItems(r.data))).catch(() => setWarehouses([]));
-    productsApi.list({ pageSize: 100 }).then(r => setProducts(extractItems(r.data))).catch(() => setProducts([]));
   }, []);
 
   useEffect(() => {
     fetchData();
   }, [fetchData]);
 
+  // Tồn kho của kho xuất → chỉ cho chọn sản phẩm / Bin đang có hàng
   useEffect(() => {
-    if (selectedWarehouseForCreate) {
-      locationsApi.list(selectedWarehouseForCreate, { pageSize: 100 })
-        .then(r => setLocations(extractItems(r.data)))
-        .catch(() => setLocations([]));
-    } else {
-      setLocations([]);
+    if (!selectedWarehouseForCreate) {
+      setStock([]);
+      return;
     }
+    let cancelled = false;
+    setStockLoading(true);
+    loadWarehouseStock(selectedWarehouseForCreate)
+      .then(rows => { if (!cancelled) setStock(rows); })
+      .catch(() => {
+        if (!cancelled) {
+          setStock([]);
+          message.error('Không thể tải tồn kho của kho xuất');
+        }
+      })
+      .finally(() => { if (!cancelled) setStockLoading(false); });
+    return () => { cancelled = true; };
   }, [selectedWarehouseForCreate]);
+
+  const productOptions = useMemo(() => stockProductOptions(stock), [stock]);
+  const watchedLines: any[] = Form.useWatch('lines', createForm) || [];
 
   const showDetail = async (id: number) => {
     try {
@@ -246,10 +268,21 @@ export default function GoodsIssuesPage() {
     },
   ];
 
+  const selected = data.find(r => r.id === selectedId) ?? data[0];
+
   return (
     <div>
+      <KpiRow items={[
+        { title: 'Tổng phiếu xuất', value: counts[''], hint: 'phiếu trong hệ thống' },
+        { title: 'Hoàn tất', value: counts.Completed, hint: 'phiếu đã giao' },
+        { title: 'Chờ duyệt', value: counts.PendingApproval, hint: 'phiếu cần xác nhận', tone: counts.PendingApproval ? 'warning' : undefined },
+        { title: 'Bản nháp', value: counts.Draft, hint: 'phiếu chưa gửi duyệt' },
+      ]} />
+
+      <ListDetailLayout list={<>
       <Card
-        title="📤 Quản lý Phiếu Xuất Kho (Goods Issues)"
+        className="wms-list-card"
+        title="Danh sách phiếu xuất kho"
         extra={
           <Space>
             <Button icon={<ReloadOutlined />} onClick={fetchData} />
@@ -259,6 +292,7 @@ export default function GoodsIssuesPage() {
               icon={<PlusOutlined />}
               onClick={() => {
                 createForm.resetFields();
+                setSelectedWarehouseForCreate(null);
                 createForm.setFieldsValue({
                   lines: [{ quantity: 1 }]
                 });
@@ -272,6 +306,11 @@ export default function GoodsIssuesPage() {
         }
         style={{ marginBottom: 16 }}
       >
+        <StatusTabs
+          value={params.status ?? ''}
+          onChange={k => setParams(prev => ({ ...prev, status: k || undefined, page: 1 }))}
+          items={[{ key: '', label: 'Tất cả', count: counts[''] }, { key: 'PendingApproval', label: 'Chờ duyệt', count: counts.PendingApproval }, { key: 'Completed', label: 'Hoàn tất', count: counts.Completed }, { key: 'Draft', label: 'Nháp', count: counts.Draft }]}
+        />
         <Space wrap>
           <Input.Search
             placeholder="Tìm theo số phiếu, khách hàng..."
@@ -294,6 +333,9 @@ export default function GoodsIssuesPage() {
         columns={columns}
         dataSource={data}
         loading={loading}
+        scroll={{ x: 900 }}
+        rowClassName={(r) => (r.id === selected?.id ? 'wms-row-selected' : '')}
+        onRow={(r) => ({ onClick: () => setSelectedId(r.id), style: { cursor: 'pointer' } })}
         pagination={{
           current: params.page,
           pageSize: params.pageSize,
@@ -303,10 +345,34 @@ export default function GoodsIssuesPage() {
         }}
         onChange={(p) => setParams(prev => ({ ...prev, page: p.current || 1, pageSize: p.pageSize || 20 }))}
       />
+      </>} detail={
+        <DetailPanel
+          title="Chi tiết phiếu xuất"
+          icon={<PanelIcon />}
+          heading={selected?.documentNo}
+          sub={selected?.referenceNo ? `Tham chiếu ${selected.referenceNo}` : undefined}
+          tag={selected && <StatusTag status={selected.status} />}
+          fields={selected ? [
+              { label: 'Kho xuất', value: selected.warehouseCode },
+              { label: 'Đơn vị nhận', value: selected.customerName || '—' },
+              { label: 'Ngày xuất', value: fmtDate(selected.issueDate) },
+              { label: 'Số dòng hàng', value: selected.lineCount },
+              { label: 'Tổng số lượng', value: selected.totalQuantity?.toLocaleString('vi-VN') },
+              { label: 'Ngày tạo', value: fmtDate(selected.createdAt, true) },
+            ] : []}
+          actions={selected && <Button icon={<EyeOutlined />} onClick={() => showDetail(selected.id)}>Xem / xử lý phiếu</Button>}
+          emptyText="Chưa có dữ liệu"
+        />
+      } />
+
+      <InfoCards items={[
+        { title: 'Lộ trình xử lý phiếu', lines: ['Tạo phiếu → Gửi duyệt → Duyệt → Hoàn tất xuất kho', 'Chỉ xuất được số lượng khả dụng tại từng ô chứa (Bin).'] },
+        { title: 'Theo dõi tồn kho', lines: ['Kiểm tra tồn khả dụng trước khi lập phiếu xuất.'], link: { label: 'Xem tồn kho', onClick: () => navigate('/inventory') } },
+      ]} />
 
       {/* Modal Tạo Phiếu Xuất Kho */}
       <Modal
-        title="📤 Tạo Phiếu Xuất Kho Mới"
+        title="Tạo phiếu xuất kho"
         open={createModalOpen}
         onCancel={() => setCreateModalOpen(false)}
         onOk={() => createForm.submit()}
@@ -324,7 +390,14 @@ export default function GoodsIssuesPage() {
               <Select
                 placeholder="Chọn kho hàng xuất"
                 options={(warehouses || []).map(w => ({ value: w.id, label: `${w.name} (${w.code})` }))}
-                onChange={(val) => setSelectedWarehouseForCreate(val)}
+                onChange={(val) => {
+                  setSelectedWarehouseForCreate(val);
+                  // Đổi kho → bỏ sản phẩm / vị trí đã chọn của kho cũ
+                  const lines = createForm.getFieldValue('lines') || [];
+                  createForm.setFieldsValue({
+                    lines: lines.map((l: any) => ({ ...l, productId: undefined, locationId: undefined })),
+                  });
+                }}
               />
             </Form.Item>
 
@@ -351,7 +424,11 @@ export default function GoodsIssuesPage() {
           <Form.List name="lines">
             {(fields, { add, remove }) => (
               <>
-                {fields.map(({ key, name, ...restField }) => (
+                {fields.map(({ key, name, ...restField }) => {
+                  const line = watchedLines[name] || {};
+                  const bins = stockBinsFor(stock, line.productId);
+                  const binAvailable = bins.find(b => b.locationId === line.locationId)?.availableQuantity;
+                  return (
                   <div key={key} style={{ display: 'flex', gap: 12, alignItems: 'center', marginBottom: 12, background: '#fafafa', padding: 10, borderRadius: 6 }}>
                     <Form.Item
                       {...restField}
@@ -360,10 +437,17 @@ export default function GoodsIssuesPage() {
                       style={{ flex: 4, margin: 0 }}
                     >
                       <Select
-                        placeholder="Chọn sản phẩm"
+                        placeholder={selectedWarehouseForCreate ? 'Chọn sản phẩm' : 'Chọn kho xuất trước'}
                         showSearch
                         optionFilterProp="label"
-                        options={(products || []).map(p => ({ value: p.id, label: `${p.sku} - ${p.name}` }))}
+                        disabled={!selectedWarehouseForCreate}
+                        loading={stockLoading}
+                        notFoundContent={stockLoading ? 'Đang tải...' : 'Kho này không có sản phẩm còn hàng'}
+                        options={productOptions}
+                        onChange={() => {
+                          // Đổi sản phẩm → vị trí cũ có thể không còn chứa sản phẩm này
+                          createForm.setFieldValue(['lines', name, 'locationId'], undefined);
+                        }}
                       />
                     </Form.Item>
 
@@ -374,28 +458,38 @@ export default function GoodsIssuesPage() {
                       style={{ flex: 4, margin: 0 }}
                     >
                       <Select
-                        placeholder="Vị trí lấy hàng (Bin)"
-                        options={(locations || []).map(l => ({
-                          value: l.id,
-                          label: l.type === 'Bin' ? `📦 [Bin] ${l.code} - ${l.name}` : `🚫 [${l.type}] ${l.code} (Cần chọn Bin)`,
-                          disabled: l.type !== 'Bin',
+                        placeholder={line.productId ? 'Vị trí lấy hàng (Bin)' : 'Chọn sản phẩm trước'}
+                        options={bins.map(b => ({
+                          value: b.locationId,
+                          label: `📦 ${b.locationCode} (khả dụng: ${b.availableQuantity.toLocaleString()})`,
                         }))}
-                        disabled={!selectedWarehouseForCreate}
+                        notFoundContent="Không có vị trí nào còn hàng"
+                        disabled={!line.productId}
                       />
                     </Form.Item>
 
                     <Form.Item
                       {...restField}
                       name={[name, 'quantity']}
-                      rules={[{ required: true, message: 'SL' }]}
+                      dependencies={[['lines', name, 'locationId']]}
+                      rules={[
+                        { required: true, message: 'SL' },
+                        {
+                          validator: (_, value) =>
+                            binAvailable !== undefined && value > binAvailable
+                              ? Promise.reject(new Error(`Tối đa ${binAvailable.toLocaleString()}`))
+                              : Promise.resolve(),
+                        },
+                      ]}
                       style={{ flex: 2, margin: 0 }}
                     >
-                      <InputNumber min={1} placeholder="Số lượng" style={{ width: '100%' }} />
+                      <InputNumber min={1} max={binAvailable} placeholder="Số lượng" style={{ width: '100%' }} />
                     </Form.Item>
 
                     <Button type="text" danger icon={<DeleteOutlined />} onClick={() => remove(name)} />
                   </div>
-                ))}
+                  );
+                })}
                 <Button type="dashed" onClick={() => add()} block icon={<PlusOutlined />}>
                   Thêm dòng xuất kho
                 </Button>
@@ -448,13 +542,14 @@ export default function GoodsIssuesPage() {
             <DocumentActions
               availableActions={detail.availableActions}
               onAction={handleAction}
+              doc={{ kind: 'Issue', warehouseId: detail.warehouseId }}
             />
 
             <Divider orientation="left">Tệp đính kèm (Phiếu xuất ký nhận, chứng từ)</Divider>
             <DocumentAttachments
               documentType="Issue"
               documentId={detail.id}
-              readonly={detail.status === 'Completed' || detail.status === 'Cancelled'}
+              readonly={detail.status === 'Completed' || detail.status === 'Cancelled' || !canEditAttachments(hasPermission, { kind: 'Issue', warehouseId: detail.warehouseId })}
             />
           </>
         )}

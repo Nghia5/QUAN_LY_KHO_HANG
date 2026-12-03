@@ -14,28 +14,30 @@ import {
   stockAdjustmentsApi, warehousesApi, productsApi, locationsApi, extractItems
 } from '../../api/services';
 import { Can } from '../../components/Access';
+import { useAuth } from '../../contexts/AuthContext';
+import { canEditAttachments } from '../../constants/documentPermissions';
+import { useNavigate } from 'react-router-dom';
+import { ToolOutlined as PanelIcon } from '@ant-design/icons';
+import { KpiRow, StatusTabs, DetailPanel, InfoCards, ListDetailLayout, useStatusCounts, fmtDate } from '../../components/Workspace';
 import { P } from '../../constants/permissions';
 import { StatusTag, DocumentActions } from '../../components/DocumentActions';
 import { DocumentAttachments } from '../../components/DocumentAttachments';
 import { exportToCsv } from '../../utils/exportReceipt';
+import {
+  ADJUSTMENT_REASON_OPTIONS as REASON_OPTIONS,
+  ADJUSTMENT_REASON_LABELS as reasonLabels,
+  ADJUSTMENT_REASON_RULES,
+} from '../../constants/adjustmentReasons';
 
-const REASON_OPTIONS = [
-  { value: 0, label: 'Hư hỏng / Hỏng hóc' },
-  { value: 1, label: 'Mất mát / Thất thoát' },
-  { value: 2, label: 'Sửa lỗi kiểm đếm' },
-  { value: 3, label: 'Trả hàng / Nhận lại' },
-  { value: 4, label: 'Khác' },
-];
-
-const reasonLabels: Record<number, string> = {
-  0: 'Hư hỏng',
-  1: 'Mất mát',
-  2: 'Sửa lỗi',
-  3: 'Trả hàng',
-  4: 'Khác'
+/** Thông báo lỗi dễ đọc từ ProblemDetails / ValidationProblemDetails. */
+const apiErrorMessage = (err: any, fallback: string): string => {
+  const data = err?.response?.data;
+  if (data?.errors) return Object.values(data.errors as Record<string, string[]>).flat().join(' ');
+  return data?.detail || data?.message || data?.title || fallback;
 };
 
 export default function StockAdjustmentsPage() {
+  const { hasPermission } = useAuth();
   const { message, modal } = App.useApp();
   const [data, setData] = useState<StockAdjustmentSummary[]>([]);
   const [total, setTotal] = useState(0);
@@ -45,6 +47,9 @@ export default function StockAdjustmentsPage() {
   const [locations, setLocations] = useState<LocationResponse[]>([]);
 
   const [params, setParams] = useState<Record<string, any>>({ page: 1, pageSize: 20 });
+  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const navigate = useNavigate();
+  const counts = useStatusCounts(stockAdjustmentsApi.list as any, ["Completed","PendingApproval","Draft"], {}, data);
   const [detail, setDetail] = useState<StockAdjustmentDetail | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
 
@@ -177,7 +182,11 @@ export default function StockAdjustmentsPage() {
       createForm.resetFields();
       fetchData();
     } catch (err: any) {
-      message.error(err.response?.data?.message || 'Không thể tạo phiếu điều chỉnh');
+      modal.error({
+        title: 'Không thể tạo phiếu điều chỉnh',
+        content: apiErrorMessage(err, 'Không thể tạo phiếu điều chỉnh'),
+        okText: 'Đã hiểu',
+      });
     }
   };
 
@@ -188,7 +197,7 @@ export default function StockAdjustmentsPage() {
       title: 'Lý do',
       dataIndex: 'reasonCode',
       width: 140,
-      render: (v: number) => <Tag color="blue">{reasonLabels[v] || v}</Tag>
+      render: (v: keyof typeof reasonLabels) => <Tag color="blue">{reasonLabels[v] || v}</Tag>
     },
     {
       title: 'Tăng tồn',
@@ -215,10 +224,21 @@ export default function StockAdjustmentsPage() {
     },
   ];
 
+  const selected = data.find(r => r.id === selectedId) ?? data[0];
+
   return (
     <div>
+      <KpiRow items={[
+        { title: 'Phiếu điều chỉnh', value: counts[''], hint: 'phiếu trong hệ thống' },
+        { title: 'Hoàn tất', value: counts.Completed, hint: 'đã cập nhật tồn' },
+        { title: 'Chờ duyệt', value: counts.PendingApproval, hint: 'phiếu cần xem xét', tone: counts.PendingApproval ? 'warning' : undefined },
+        { title: 'Bản nháp', value: counts.Draft, hint: 'phiếu chưa gửi duyệt' },
+      ]} />
+
+      <ListDetailLayout list={<>
       <Card
-        title="⚖️ Quản lý Điều chỉnh Tồn kho (Stock Adjustments)"
+        className="wms-list-card"
+        title="Danh sách phiếu điều chỉnh"
         extra={
           <Space>
             <Button icon={<ReloadOutlined />} onClick={fetchData} />
@@ -228,8 +248,9 @@ export default function StockAdjustmentsPage() {
               icon={<PlusOutlined />}
               onClick={() => {
                 createForm.resetFields();
+                setSelectedWarehouseForCreate(null);
                 createForm.setFieldsValue({
-                  reasonCode: 2,
+                  reasonCode: 'DataCorrection',
                   lines: [{ quantity: 1 }]
                 });
                 setCreateModalOpen(true);
@@ -242,6 +263,11 @@ export default function StockAdjustmentsPage() {
         }
         style={{ marginBottom: 16 }}
       >
+        <StatusTabs
+          value={params.status ?? ''}
+          onChange={k => setParams(prev => ({ ...prev, status: k || undefined, page: 1 }))}
+          items={[{ key: '', label: 'Tất cả', count: counts[''] }, { key: 'PendingApproval', label: 'Chờ duyệt', count: counts.PendingApproval }, { key: 'Completed', label: 'Hoàn tất', count: counts.Completed }, { key: 'Draft', label: 'Nháp', count: counts.Draft }]}
+        />
         <Space wrap>
           <Input.Search
             placeholder="Tìm theo số phiếu, lý do..."
@@ -264,6 +290,9 @@ export default function StockAdjustmentsPage() {
         columns={columns}
         dataSource={data}
         loading={loading}
+        scroll={{ x: 900 }}
+        rowClassName={(r) => (r.id === selected?.id ? 'wms-row-selected' : '')}
+        onRow={(r) => ({ onClick: () => setSelectedId(r.id), style: { cursor: 'pointer' } })}
         pagination={{
           current: params.page,
           pageSize: params.pageSize,
@@ -273,10 +302,34 @@ export default function StockAdjustmentsPage() {
         }}
         onChange={(p) => setParams(prev => ({ ...prev, page: p.current || 1, pageSize: p.pageSize || 20 }))}
       />
+      </>} detail={
+        <DetailPanel
+          title="Yêu cầu điều chỉnh"
+          icon={<PanelIcon />}
+          heading={selected?.documentNo}
+          sub={selected?.reason}
+          tag={selected && <StatusTag status={selected.status} />}
+          fields={selected ? [
+              { label: 'Kho điều chỉnh', value: selected.warehouseCode },
+              { label: 'Lý do', value: reasonLabels[selected.reasonCode as keyof typeof reasonLabels] ?? String(selected.reasonCode) },
+              { label: 'Số dòng', value: selected.lineCount },
+              { label: 'Tổng tăng', value: <span style={{ color: '#0B8A76' }}>+{selected.totalIncrease?.toLocaleString('vi-VN')}</span> },
+              { label: 'Tổng giảm', value: <span style={{ color: '#D14343' }}>-{selected.totalDecrease?.toLocaleString('vi-VN')}</span> },
+              { label: 'Ngày tạo', value: fmtDate(selected.createdAt, true) },
+            ] : []}
+          actions={selected && <Button icon={<EyeOutlined />} onClick={() => showDetail(selected.id)}>Xem / xử lý phiếu</Button>}
+          emptyText="Chưa có dữ liệu"
+        />
+      } />
+
+      <InfoCards items={[
+        { title: 'Quy tắc điều chỉnh', lines: ['Mỗi phiếu cần lý do rõ ràng và được phê duyệt trước khi cập nhật tồn.', 'Chỉ điều chỉnh tại ô chứa cấp Bin.'] },
+        { title: 'Đối chiếu kiểm kê', lines: ['Chênh lệch lớn nên được xác minh bằng một đợt kiểm kê.'], link: { label: 'Mở kiểm kê', onClick: () => navigate('/stocktakes') } },
+      ]} />
 
       {/* Modal Tạo Phiếu Điều Chỉnh */}
       <Modal
-        title="⚖️ Tạo Phiếu Điều Chỉnh Tồn Kho Mới"
+        title="Tạo phiếu điều chỉnh tồn kho"
         open={createModalOpen}
         onCancel={() => setCreateModalOpen(false)}
         onOk={() => createForm.submit()}
@@ -311,7 +364,7 @@ export default function StockAdjustmentsPage() {
             <Form.Item
               name="reason"
               label="Lý do chi tiết"
-              rules={[{ required: true, message: 'Bắt buộc nhập lý do điều chỉnh' }]}
+              rules={ADJUSTMENT_REASON_RULES}
             >
               <Input placeholder="VD: Hàng bị vỡ trong lúc dỡ pallet, bù trừ sau kiểm kê..." />
             </Form.Item>
@@ -348,8 +401,12 @@ export default function StockAdjustmentsPage() {
                       style={{ flex: 4, margin: 0 }}
                     >
                       <Select
-                        placeholder="Vị trí ô chứa"
-                        options={(locations || []).map(l => ({ value: l.id, label: `${l.code} - ${l.name}` }))}
+                        placeholder="Vị trí ô chứa (Bin)"
+                        showSearch
+                        optionFilterProp="label"
+                        options={(locations || [])
+                          .filter(l => l.type === 'Bin')
+                          .map(l => ({ value: l.id, label: `${l.code} - ${l.name}` }))}
                         disabled={!selectedWarehouseForCreate}
                       />
                     </Form.Item>
@@ -357,7 +414,14 @@ export default function StockAdjustmentsPage() {
                     <Form.Item
                       {...restField}
                       name={[name, 'quantity']}
-                      rules={[{ required: true, message: 'SL thay đổi' }]}
+                      rules={[
+                        { required: true, message: 'SL thay đổi' },
+                        {
+                          validator: (_, v) => v === 0
+                            ? Promise.reject(new Error('Phải khác 0'))
+                            : Promise.resolve(),
+                        },
+                      ]}
                       style={{ flex: 3, margin: 0 }}
                     >
                       <InputNumber
@@ -441,13 +505,14 @@ export default function StockAdjustmentsPage() {
             <DocumentActions
               availableActions={detail.availableActions}
               onAction={handleAction}
+              doc={{ kind: 'Adjustment', warehouseId: detail.warehouseId }}
             />
 
             <Divider orientation="left">Tệp đính kèm (Biên bản kiểm tra, ảnh hiện trường)</Divider>
             <DocumentAttachments
               documentType="Adjustment"
               documentId={detail.id}
-              readonly={detail.status === 'Completed' || detail.status === 'Cancelled'}
+              readonly={detail.status === 'Completed' || detail.status === 'Cancelled' || !canEditAttachments(hasPermission, { kind: 'Adjustment', warehouseId: detail.warehouseId })}
             />
           </>
         )}

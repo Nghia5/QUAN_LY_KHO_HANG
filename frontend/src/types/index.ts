@@ -647,7 +647,8 @@ export interface StocktakeLineResponse {
 }
 
 /* ── Stock Adjustments ── */
-export type AdjustmentReason = 'Damage' | 'Theft' | 'Correction' | 'Return' | 'Other';
+/** Khớp enum AdjustmentReason của backend (serialize dạng chuỗi). */
+export type AdjustmentReason = 'Damaged' | 'Lost' | 'Found' | 'Expired' | 'DataCorrection' | 'Other';
 
 export interface StockAdjustmentLineRequest {
   productId: number;
@@ -658,7 +659,7 @@ export interface StockAdjustmentLineRequest {
 
 export interface CreateStockAdjustmentRequest {
   warehouseId: number;
-  reasonCode: number;
+  reasonCode: AdjustmentReason;
   reason: string;
   note?: string;
   lines: StockAdjustmentLineRequest[];
@@ -670,7 +671,7 @@ export interface StockAdjustmentSummary {
   warehouseId: number;
   warehouseCode: string;
   status: DocumentStatus;
-  reasonCode: number;
+  reasonCode: AdjustmentReason;
   reason: string;
   lineCount: number;
   totalIncrease: number;
@@ -685,7 +686,7 @@ export interface StockAdjustmentDetail {
   warehouseId: number;
   warehouseCode: string;
   status: DocumentStatus;
-  reasonCode: number;
+  reasonCode: AdjustmentReason;
   reason: string;
   note?: string;
   requiresApproval: boolean;

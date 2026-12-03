@@ -1,6 +1,7 @@
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { ConfigProvider, Spin, App as AntApp } from 'antd';
 import viVN from 'antd/locale/vi_VN';
+import { appTheme } from './theme';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import AppLayout from './components/AppLayout';
 import LoginPage from './pages/auth/LoginPage';
@@ -72,7 +73,7 @@ function AppRoutes() {
 
 export default function App() {
   return (
-    <ConfigProvider locale={viVN} theme={{ token: { colorPrimary: '#1677ff', borderRadius: 6 } }}>
+    <ConfigProvider locale={viVN} theme={appTheme}>
       <AntApp>
         <BrowserRouter>
           <AuthProvider>

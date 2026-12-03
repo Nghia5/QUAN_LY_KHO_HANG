@@ -16,12 +16,18 @@ import {
   stocktakesApi, warehousesApi, productsApi, locationsApi, extractItems
 } from '../../api/services';
 import { Can } from '../../components/Access';
+import { useAuth } from '../../contexts/AuthContext';
+import { canEditAttachments } from '../../constants/documentPermissions';
+import { useNavigate } from 'react-router-dom';
+import { AuditOutlined as PanelIcon } from '@ant-design/icons';
+import { KpiRow, StatusTabs, DetailPanel, InfoCards, ListDetailLayout, useStatusCounts, fmtDate } from '../../components/Workspace';
 import { P } from '../../constants/permissions';
 import { StatusTag, DocumentActions } from '../../components/DocumentActions';
 import { DocumentAttachments } from '../../components/DocumentAttachments';
 import { exportToCsv } from '../../utils/exportReceipt';
 
 export default function StocktakesPage() {
+  const { hasPermission } = useAuth();
   const { message, modal } = App.useApp();
   const [data, setData] = useState<StocktakeSummary[]>([]);
   const [total, setTotal] = useState(0);
@@ -31,6 +37,9 @@ export default function StocktakesPage() {
   const [locations, setLocations] = useState<LocationResponse[]>([]);
 
   const [params, setParams] = useState<Record<string, any>>({ page: 1, pageSize: 20 });
+  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const navigate = useNavigate();
+  const counts = useStatusCounts(stocktakesApi.list as any, ["Completed","InProgress","PendingApproval"], {}, data);
   const [detail, setDetail] = useState<StocktakeDetail | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
 
@@ -95,8 +104,42 @@ export default function StocktakesPage() {
       return;
     }
     if (act === 'count') {
+      countForm.resetFields();
+      setSelectedLineForCount(null);
       setCountModalOpen(true);
       return;
+    }
+    if (act === 'submit') {
+      // Backend yêu cầu: có ít nhất 1 dòng và mọi dòng đều đã nhập số đếm
+      const lines = detail.lines || [];
+      const uncounted = lines.filter(l => l.countedQuantity == null);
+      if (lines.length === 0) {
+        modal.warning({
+          title: 'Chưa thể gửi duyệt',
+          content: 'Phiếu kiểm kê không có dòng nào: lúc chốt số tồn, phạm vi kiểm kê không có hàng tồn. '
+            + 'Nếu có hàng thực tế, hãy dùng "Thêm hàng phát hiện khi đếm" rồi gửi duyệt; nếu không, hãy hủy phiếu.',
+          okText: 'Đã hiểu',
+        });
+        return;
+      }
+      if (uncounted.length > 0) {
+        modal.warning({
+          title: `Còn ${uncounted.length}/${lines.length} dòng chưa nhập số đếm`,
+          content: (
+            <div>
+              <p>Phải nhập số đếm cho <b>tất cả</b> các dòng (kể cả dòng khớp với tồn hệ thống) trước khi gửi duyệt:</p>
+              <ul style={{ maxHeight: 220, overflow: 'auto', paddingLeft: 18 }}>
+                {uncounted.map(l => (
+                  <li key={l.id}>{l.productSku} - {l.productName} @ <b>{l.locationCode}</b></li>
+                ))}
+              </ul>
+            </div>
+          ),
+          width: 560,
+          okText: 'Đã hiểu',
+        });
+        return;
+      }
     }
     if (act === 'edit') {
       message.info('Để chỉnh sửa phạm vi, bạn có thể xóa đợt kiểm kê nháp này và tạo lại.');
@@ -157,9 +200,14 @@ export default function StocktakesPage() {
       createForm.resetFields();
       fetchData();
     } catch (err: any) {
-      message.error(err.response?.data?.message || 'Không thể tạo đợt kiểm kê');
+      message.error(err.response?.data?.detail || err.response?.data?.message || 'Không thể tạo đợt kiểm kê');
     }
   };
+
+  // Chỉ nhập số đếm khi phiếu đang ở bước đếm (đã Snapshot, chưa gửi duyệt)
+  const canCount = !!detail?.availableActions?.some(a => String(a).toLowerCase() === 'count')
+    && hasPermission(P.StocktakeCount, detail.warehouseId);
+  const binLocations = locations.filter(l => l.type === 'Bin' && l.isActive);
 
   const handleRecordCount = async (values: any) => {
     if (!detail) return;
@@ -177,7 +225,10 @@ export default function StocktakesPage() {
       setSelectedLineForCount(null);
       await showDetail(detail.id);
     } catch (err: any) {
-      message.error(err.response?.data?.message || 'Không thể cập nhật số lượng kiểm đếm');
+      const data = err.response?.data;
+      const msg = (data?.errors && Object.values(data.errors as Record<string, string[]>).flat().join(' '))
+        || data?.detail || data?.message || 'Không thể cập nhật số lượng kiểm đếm';
+      modal.error({ title: 'Không thể ghi nhận số đếm', content: msg, okText: 'Đã hiểu' });
     }
   };
 
@@ -205,10 +256,21 @@ export default function StocktakesPage() {
     },
   ];
 
+  const selected = data.find(r => r.id === selectedId) ?? data[0];
+
   return (
     <div>
+      <KpiRow items={[
+        { title: 'Tổng đợt kiểm kê', value: counts[''], hint: 'đợt trong hệ thống' },
+        { title: 'Đã hoàn tất', value: counts.Completed, hint: 'đợt đã chốt số liệu' },
+        { title: 'Đang kiểm đếm', value: counts.InProgress, hint: 'đợt đang thực hiện', tone: counts.InProgress ? 'info' : undefined },
+        { title: 'Chờ đối soát', value: counts.PendingApproval, hint: 'đợt cần phê duyệt', tone: counts.PendingApproval ? 'warning' : undefined },
+      ]} />
+
+      <ListDetailLayout list={<>
       <Card
-        title="📋 Quản lý Kiểm kê Kho (Stocktakes)"
+        className="wms-list-card"
+        title="Danh sách đợt kiểm kê"
         extra={
           <Space>
             <Button icon={<ReloadOutlined />} onClick={fetchData} />
@@ -228,6 +290,11 @@ export default function StocktakesPage() {
         }
         style={{ marginBottom: 16 }}
       >
+        <StatusTabs
+          value={params.status ?? ''}
+          onChange={k => setParams(prev => ({ ...prev, status: k || undefined, page: 1 }))}
+          items={[{ key: '', label: 'Tất cả', count: counts[''] }, { key: 'InProgress', label: 'Đang kiểm đếm', count: counts.InProgress }, { key: 'PendingApproval', label: 'Chờ đối soát', count: counts.PendingApproval }, { key: 'Completed', label: 'Hoàn tất', count: counts.Completed }]}
+        />
         <Space wrap>
           <Input.Search
             placeholder="Tìm theo số phiếu..."
@@ -250,6 +317,9 @@ export default function StocktakesPage() {
         columns={columns}
         dataSource={data}
         loading={loading}
+        scroll={{ x: 900 }}
+        rowClassName={(r) => (r.id === selected?.id ? 'wms-row-selected' : '')}
+        onRow={(r) => ({ onClick: () => setSelectedId(r.id), style: { cursor: 'pointer' } })}
         pagination={{
           current: params.page,
           pageSize: params.pageSize,
@@ -259,10 +329,33 @@ export default function StocktakesPage() {
         }}
         onChange={(p) => setParams(prev => ({ ...prev, page: p.current || 1, pageSize: p.pageSize || 20 }))}
       />
+      </>} detail={
+        <DetailPanel
+          title="Tiến độ kiểm kê"
+          icon={<PanelIcon />}
+          heading={selected?.documentNo}
+          sub={selected ? `Kho ${selected.warehouseCode}` : undefined}
+          tag={selected && <StatusTag status={selected.status} />}
+          fields={selected ? [
+              { label: 'Kho kiểm kê', value: selected.warehouseCode },
+              { label: 'Số dòng tồn', value: selected.lineCount },
+              { label: 'Đã kiểm', value: `${selected.countedLines} / ${selected.lineCount} dòng · ${selected.lineCount ? Math.round((selected.countedLines / selected.lineCount) * 100) : 0}%` },
+              { label: 'Dòng chênh lệch', value: selected.linesWithDifference },
+              { label: 'Ngày tạo', value: fmtDate(selected.createdAt, true) },
+            ] : []}
+          actions={selected && <Button icon={<EyeOutlined />} onClick={() => showDetail(selected.id)}>Xem / xử lý phiếu</Button>}
+          emptyText="Chưa có dữ liệu"
+        />
+      } />
+
+      <InfoCards items={[
+        { title: 'Quy trình kiểm kê', lines: ['Chụp số liệu → Kiểm đếm từng dòng → Gửi duyệt → Hoàn tất', 'Phải đếm đủ tất cả các dòng trước khi gửi duyệt.'] },
+        { title: 'Xử lý chênh lệch', lines: ['Chênh lệch được ghi nhận khi đợt kiểm kê hoàn tất.'], link: { label: 'Xem phiếu điều chỉnh', onClick: () => navigate('/stock-adjustments') } },
+      ]} />
 
       {/* Modal Tạo Đợt Kiểm Kê */}
       <Modal
-        title="📋 Tạo Đợt Kiểm Kê Mới"
+        title="Tạo đợt kiểm kê"
         open={createModalOpen}
         onCancel={() => setCreateModalOpen(false)}
         onOk={() => createForm.submit()}
@@ -295,7 +388,7 @@ export default function StocktakesPage() {
 
       {/* Modal Nhập Số Đếm Thực Tế */}
       <Modal
-        title="📝 Ghi nhận số lượng kiểm đếm thực tế"
+        title="Ghi nhận số lượng kiểm đếm thực tế"
         open={countModalOpen}
         onCancel={() => { setCountModalOpen(false); setSelectedLineForCount(null); }}
         onOk={() => countForm.submit()}
@@ -306,7 +399,7 @@ export default function StocktakesPage() {
           {selectedLineForCount && (
             <Alert
               message={`Sản phẩm: ${selectedLineForCount.productSku} - ${selectedLineForCount.productName}`}
-              description={`Vị trí: ${selectedLineForCount.locationCode} | Tồn hệ thống lúc chụp: ${selectedLineForCount.snapshotQuantity}`}
+              description={`Vị trí: ${selectedLineForCount.locationCode} | Tồn hệ thống lúc chụp: ${selectedLineForCount.systemQuantity}`}
               style={{ marginBottom: 16 }}
             />
           )}
@@ -316,14 +409,22 @@ export default function StocktakesPage() {
               <Form.Item name="productId" label="Sản phẩm" rules={[{ required: true }]}>
                 <Select
                   showSearch
+                  optionFilterProp="label"
                   placeholder="Chọn sản phẩm"
                   options={(products || []).map(p => ({ value: p.id, label: `${p.sku} - ${p.name}` }))}
                 />
               </Form.Item>
-              <Form.Item name="locationId" label="Vị trí kho" rules={[{ required: true }]}>
+              <Form.Item
+                name="locationId"
+                label="Vị trí kho (chỉ Bin trong phạm vi kiểm kê)"
+                rules={[{ required: true, message: 'Chọn vị trí Bin' }]}
+              >
                 <Select
-                  placeholder="Chọn vị trí ô chứa"
-                  options={(locations || []).map(l => ({ value: l.id, label: `${l.code} - ${l.name}` }))}
+                  showSearch
+                  optionFilterProp="label"
+                  placeholder="Chọn vị trí ô chứa (Bin)"
+                  notFoundContent="Kho này chưa có Bin nào đang hoạt động"
+                  options={binLocations.map(l => ({ value: l.id, label: `${l.code} - ${l.name}` }))}
                 />
               </Form.Item>
             </>
@@ -378,14 +479,14 @@ export default function StocktakesPage() {
             <Row gutter={16} style={{ marginTop: 16, marginBottom: 16 }}>
               <Col span={8}>
                 <Card size="small">
-                  <Statistic title="Tổng mặt hàng" value={detail.lines?.length || 0} />
+                  <Statistic title="Tổng mặt hàng" value={detail.totals?.lineCount ?? detail.lines?.length ?? 0} />
                 </Card>
               </Col>
               <Col span={8}>
                 <Card size="small">
                   <Statistic
                     title="Đã kiểm đếm"
-                    value={detail.lines?.filter((l: any) => l.isCounted)?.length || 0}
+                    value={detail.totals?.countedLines ?? 0}
                     valueStyle={{ color: '#1677ff' }}
                   />
                 </Card>
@@ -394,7 +495,7 @@ export default function StocktakesPage() {
                 <Card size="small">
                   <Statistic
                     title="Số mặt hàng chênh lệch"
-                    value={detail.lines?.filter((l: any) => (l.differenceQuantity || 0) !== 0)?.length || 0}
+                    value={detail.totals?.linesWithDifference ?? 0}
                     valueStyle={{ color: '#cf1322' }}
                   />
                 </Card>
@@ -403,19 +504,30 @@ export default function StocktakesPage() {
 
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
               <Typography.Text strong>Chi tiết dòng kiểm kê:</Typography.Text>
-              <Button
-                size="small"
-                type="primary"
-                icon={<CheckSquareOutlined />}
-                onClick={() => {
-                  countForm.resetFields();
-                  setSelectedLineForCount(null);
-                  setCountModalOpen(true);
-                }}
-              >
-                Nhập số đếm thủ công
-              </Button>
+              {canCount && (
+                <Button
+                  size="small"
+                  type="primary"
+                  icon={<CheckSquareOutlined />}
+                  onClick={() => {
+                    countForm.resetFields();
+                    setSelectedLineForCount(null);
+                    setCountModalOpen(true);
+                  }}
+                >
+                  Thêm hàng phát hiện khi đếm
+                </Button>
+              )}
             </div>
+
+            {!canCount && detail.lines?.length === 0 && (
+              <Alert
+                type="info"
+                showIcon
+                style={{ marginBottom: 12 }}
+                message='Phiếu chưa chốt số tồn. Bấm "Chốt số tồn (Snapshot)" ở phần Quy trình xử lý bên dưới để bắt đầu đếm.'
+              />
+            )}
 
             <Table
               size="small"
@@ -425,16 +537,16 @@ export default function StocktakesPage() {
               columns={[
                 { title: 'Sản phẩm', render: (_: any, r: any) => `${r.productSku} - ${r.productName}` },
                 { title: 'Vị trí', dataIndex: 'locationCode', width: 90 },
-                { title: 'Tồn hệ thống', dataIndex: 'snapshotQuantity', width: 100, render: (v: number) => v?.toLocaleString() },
+                { title: 'Tồn hệ thống', dataIndex: 'systemQuantity', width: 100, render: (v: number) => v?.toLocaleString() },
                 {
                   title: 'Thực tế đếm',
                   dataIndex: 'countedQuantity',
                   width: 110,
-                  render: (v: number, r: any) => r.isCounted ? <b>{v?.toLocaleString()}</b> : <Tag>Chưa đếm</Tag>
+                  render: (v: number | null | undefined) => v != null ? <b>{v.toLocaleString()}</b> : <Tag color="orange">Chưa đếm</Tag>
                 },
                 {
                   title: 'Chênh lệch',
-                  dataIndex: 'differenceQuantity',
+                  dataIndex: 'difference',
                   width: 100,
                   render: (v: number) => {
                     if (v === undefined || v === null) return '-';
@@ -449,9 +561,11 @@ export default function StocktakesPage() {
                     <Button
                       size="small"
                       icon={<EditOutlined />}
+                      disabled={!canCount}
+                      title={canCount ? 'Nhập số đếm' : 'Chỉ nhập số đếm khi phiếu đang kiểm kê'}
                       onClick={() => {
                         setSelectedLineForCount(r);
-                        countForm.setFieldsValue({ countedQuantity: r.countedQuantity ?? r.snapshotQuantity });
+                        countForm.setFieldsValue({ countedQuantity: r.countedQuantity ?? r.systemQuantity });
                         setCountModalOpen(true);
                       }}
                     />
@@ -464,13 +578,14 @@ export default function StocktakesPage() {
             <DocumentActions
               availableActions={detail.availableActions}
               onAction={handleAction}
+              doc={{ kind: 'Stocktake', warehouseId: detail.warehouseId }}
             />
 
             <Divider orientation="left">Tệp đính kèm (Biên bản kiểm kê, phiếu ghi chép)</Divider>
             <DocumentAttachments
               documentType="Stocktake"
               documentId={detail.id}
-              readonly={detail.status === 'Completed' || detail.status === 'Cancelled'}
+              readonly={detail.status === 'Completed' || detail.status === 'Cancelled' || !canEditAttachments(hasPermission, { kind: 'Stocktake', warehouseId: detail.warehouseId })}
             />
           </>
         )}

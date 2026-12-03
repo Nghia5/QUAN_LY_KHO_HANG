@@ -79,3 +79,6 @@ public sealed record StockReportRow(
     decimal InQuantity,
     decimal OutQuantity,
     decimal ClosingQuantity);
+
+/// <summary>Inbound (receipts) and outbound (issues) quantity of one local day, for the dashboard chart.</summary>
+public sealed record DailyMovementRow(DateTime Date, decimal InQuantity, decimal OutQuantity);

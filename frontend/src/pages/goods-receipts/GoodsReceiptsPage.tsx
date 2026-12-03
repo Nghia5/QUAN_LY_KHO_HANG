@@ -5,7 +5,7 @@ import {
 } from 'antd';
 import {
   PlusOutlined, ReloadOutlined, EyeOutlined, DeleteOutlined,
-  PrinterOutlined, DownloadOutlined
+  PrinterOutlined, DownloadOutlined, InboxOutlined
 } from '@ant-design/icons';
 import type {
   GoodsReceiptSummary, GoodsReceiptDetail, WarehouseResponse,
@@ -15,12 +15,18 @@ import {
   goodsReceiptsApi, warehousesApi, suppliersApi, productsApi, locationsApi, extractItems
 } from '../../api/services';
 import { Can } from '../../components/Access';
+import { useAuth } from '../../contexts/AuthContext';
+import { canEditAttachments } from '../../constants/documentPermissions';
 import { P } from '../../constants/permissions';
 import { StatusTag, DocumentActions } from '../../components/DocumentActions';
 import { DocumentAttachments } from '../../components/DocumentAttachments';
 import { exportToCsv, printDocument } from '../../utils/exportReceipt';
+import { useNavigate } from 'react-router-dom';
+import PageActions from '../../components/PageActions';
+import { KpiRow, StatusTabs, DetailPanel, InfoCards, ListDetailLayout, useStatusCounts, fmtDate } from '../../components/Workspace';
 
 export default function GoodsReceiptsPage() {
+  const { hasPermission } = useAuth();
   const { message, modal } = App.useApp();
   const [data, setData] = useState<GoodsReceiptSummary[]>([]);
   const [total, setTotal] = useState(0);
@@ -38,6 +44,9 @@ export default function GoodsReceiptsPage() {
   const [createModalOpen, setCreateModalOpen] = useState(false);
   const [createForm] = Form.useForm();
   const [selectedWarehouseForCreate, setSelectedWarehouseForCreate] = useState<number | null>(null);
+  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const navigate = useNavigate();
+  const counts = useStatusCounts(goodsReceiptsApi.list as any, ['Completed', 'PendingApproval', 'Draft'], {}, data);
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -236,7 +245,7 @@ export default function GoodsReceiptsPage() {
   };
 
   const columns = [
-    { title: 'Số phiếu', dataIndex: 'documentNo', width: 140, render: (v: string) => <b>{v}</b> },
+    { title: 'Số phiếu', dataIndex: 'documentNo', width: 160, render: (v: string) => <b style={{ whiteSpace: 'nowrap' }}>{v}</b> },
     { title: 'Kho', dataIndex: 'warehouseCode', width: 110 },
     { title: 'Nhà cung cấp', dataIndex: 'supplierName', ellipsis: true },
     { title: 'Ngày nhập', dataIndex: 'receiptDate', width: 120, render: (v: string) => v ? new Date(v).toLocaleDateString('vi-VN') : '-' },
@@ -255,74 +264,124 @@ export default function GoodsReceiptsPage() {
     },
   ];
 
+  const openCreate = () => {
+    createForm.resetFields();
+    createForm.setFieldsValue({
+      lines: [{ quantity: 1, unitCost: 0 }]
+    });
+    setCreateModalOpen(true);
+  };
+
+  const selected = data.find(r => r.id === selectedId) ?? data[0];
+
   return (
     <div>
-      <Card
-        title="📥 Quản lý Phiếu Nhập Kho (Goods Receipts)"
-        extra={
-          <Space>
-            <Button icon={<ReloadOutlined />} onClick={fetchData} />
-            <Can rule={{ any: [P.GoodsReceiptCreate] }}>
-            <Button
-              type="primary"
-              icon={<PlusOutlined />}
-              onClick={() => {
-                createForm.resetFields();
-                createForm.setFieldsValue({
-                  lines: [{ quantity: 1, unitCost: 0 }]
-                });
-                setCreateModalOpen(true);
-              }}
-            >
-              Tạo phiếu nhập mới
-            </Button>
-            </Can>
-          </Space>
-        }
-        style={{ marginBottom: 16 }}
-      >
-        <Space wrap>
-          <Input.Search
-            placeholder="Tìm theo số phiếu, ghi chú..."
-            allowClear
-            onSearch={(v) => setParams(p => ({ ...p, keyword: v, page: 1 }))}
-            style={{ width: 260 }}
-          />
-          <Select
-            placeholder="Lọc theo kho"
-            allowClear
-            style={{ width: 200 }}
-            onChange={(v) => setParams(p => ({ ...p, warehouseId: v, page: 1 }))}
-            options={(warehouses || []).map(w => ({ value: w.id, label: w.name }))}
-          />
-          <Select
-            placeholder="Lọc theo NCC"
-            allowClear
-            style={{ width: 220 }}
-            onChange={(v) => setParams(p => ({ ...p, supplierId: v, page: 1 }))}
-            options={(suppliers || []).map(s => ({ value: s.id, label: s.name }))}
-          />
-        </Space>
-      </Card>
+      <PageActions>
+        <Button icon={<ReloadOutlined />} onClick={fetchData}>Làm mới</Button>
+        <Can rule={{ any: [P.GoodsReceiptCreate] }}>
+          <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>Tạo phiếu nhập</Button>
+        </Can>
+      </PageActions>
 
-      <Table
-        rowKey="id"
-        columns={columns}
-        dataSource={data}
-        loading={loading}
-        pagination={{
-          current: params.page,
-          pageSize: params.pageSize,
-          total,
-          showSizeChanger: true,
-          showTotal: (t) => `Tổng ${t} phiếu nhập`,
-        }}
-        onChange={(p) => setParams(prev => ({ ...prev, page: p.current || 1, pageSize: p.pageSize || 20 }))}
+      <KpiRow items={[
+        { title: 'Tổng phiếu nhập', value: counts[''], hint: 'phiếu trong hệ thống' },
+        { title: 'Hoàn tất', value: counts.Completed, hint: 'phiếu đã ghi nhận tồn' },
+        { title: 'Chờ duyệt', value: counts.PendingApproval, hint: 'phiếu cần xác nhận', tone: counts.PendingApproval ? 'warning' : undefined },
+        { title: 'Bản nháp', value: counts.Draft, hint: 'phiếu chưa gửi duyệt' },
+      ]} />
+
+      <ListDetailLayout
+        list={
+          <Card title="Danh sách phiếu nhập" className="wms-list-card">
+            <StatusTabs
+              value={params.status ?? ''}
+              onChange={k => setParams(p => ({ ...p, status: k || undefined, page: 1 }))}
+              items={[
+                { key: '', label: 'Tất cả', count: counts[''] },
+                { key: 'PendingApproval', label: 'Chờ duyệt', count: counts.PendingApproval },
+                { key: 'Completed', label: 'Hoàn tất', count: counts.Completed },
+                { key: 'Draft', label: 'Nháp', count: counts.Draft },
+              ]}
+            />
+            <div className="wms-filter-bar">
+              <Input.Search
+                placeholder="Tìm số phiếu, ghi chú..."
+                allowClear
+                onSearch={(v) => setParams(p => ({ ...p, keyword: v, page: 1 }))}
+                style={{ width: 260 }}
+              />
+              <Select
+                placeholder="Tất cả kho"
+                allowClear
+                style={{ width: 200 }}
+                onChange={(v) => setParams(p => ({ ...p, warehouseId: v, page: 1 }))}
+                options={(warehouses || []).map(w => ({ value: w.id, label: w.name }))}
+              />
+              <Select
+                placeholder="Tất cả nhà cung cấp"
+                allowClear
+                style={{ width: 220 }}
+                onChange={(v) => setParams(p => ({ ...p, supplierId: v, page: 1 }))}
+                options={(suppliers || []).map(s => ({ value: s.id, label: s.name }))}
+              />
+            </div>
+            <Table
+              rowKey="id"
+              columns={columns}
+              dataSource={data}
+              loading={loading}
+              scroll={{ x: 900 }}
+              rowClassName={(r) => (r.id === selected?.id ? 'wms-row-selected' : '')}
+              onRow={(r) => ({ onClick: () => setSelectedId(r.id), style: { cursor: 'pointer' } })}
+              pagination={{
+                current: params.page,
+                pageSize: params.pageSize,
+                total,
+                showSizeChanger: true,
+                showTotal: (t) => `Tổng ${t} phiếu nhập`,
+              }}
+              onChange={(p) => setParams(prev => ({ ...prev, page: p.current || 1, pageSize: p.pageSize || 20 }))}
+            />
+          </Card>
+        }
+        detail={
+          <DetailPanel
+            title="Chi tiết phiếu nhập"
+            icon={<InboxOutlined />}
+            heading={selected?.documentNo}
+            sub={selected?.referenceNo ? `Tham chiếu ${selected.referenceNo}` : undefined}
+            tag={selected && <StatusTag status={selected.status} />}
+            fields={selected ? [
+              { label: 'Kho nhận', value: selected.warehouseCode },
+              { label: 'Nhà cung cấp', value: selected.supplierName || '—' },
+              { label: 'Ngày nhập', value: fmtDate(selected.receiptDate) },
+              { label: 'Số dòng hàng', value: selected.lineCount },
+              { label: 'Tổng số lượng', value: selected.totalQuantity?.toLocaleString('vi-VN') },
+              { label: 'Ngày tạo', value: fmtDate(selected.createdAt, true) },
+            ] : []}
+            actions={selected && (
+              <Button icon={<EyeOutlined />} onClick={() => showDetail(selected.id)}>Xem / xử lý phiếu</Button>
+            )}
+            emptyText="Chưa có phiếu nhập"
+          />
+        }
       />
+
+      <InfoCards items={[
+        {
+          title: 'Lộ trình xử lý phiếu',
+          lines: ['Tạo phiếu → Gửi duyệt → Duyệt → Hoàn tất nhập kho', 'Tồn kho chỉ tăng khi phiếu ở trạng thái Hoàn tất.'],
+        },
+        {
+          title: 'Lưu ý vị trí nhập',
+          lines: ['Hàng hóa chỉ nhập vào ô chứa cấp Bin.', 'Zone / Rack / Shelf là cấp cha để nhóm vị trí.'],
+          link: { label: 'Quản lý vị trí kho', onClick: () => navigate('/locations') },
+        },
+      ]} />
 
       {/* Modal Tạo Phiếu Nhập Kho Mới */}
       <Modal
-        title="📥 Tạo Phiếu Nhập Kho Mới"
+        title="Tạo phiếu nhập kho"
         open={createModalOpen}
         onCancel={() => setCreateModalOpen(false)}
         onOk={() => createForm.submit()}
@@ -495,13 +554,14 @@ export default function GoodsReceiptsPage() {
             <DocumentActions
               availableActions={detail.availableActions}
               onAction={handleAction}
+              doc={{ kind: 'Receipt', warehouseId: detail.warehouseId }}
             />
 
             <Divider orientation="left">Tệp đính kèm (Chứng từ, hóa đơn, biên bản)</Divider>
             <DocumentAttachments
               documentType="Receipt"
               documentId={detail.id}
-              readonly={detail.status === 'Completed' || detail.status === 'Cancelled'}
+              readonly={detail.status === 'Completed' || detail.status === 'Cancelled' || !canEditAttachments(hasPermission, { kind: 'Receipt', warehouseId: detail.warehouseId })}
             />
           </>
         )}

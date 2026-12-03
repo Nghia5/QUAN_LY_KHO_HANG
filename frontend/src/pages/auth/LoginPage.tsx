@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Form, Input, Button, Card, Typography, App } from 'antd';
-import { UserOutlined, LockOutlined } from '@ant-design/icons';
+import { UserOutlined, LockOutlined, HomeOutlined } from '@ant-design/icons';
+import { colors } from '../../theme';
 import { useNavigate } from 'react-router-dom';
 import { authApi } from '../../api/services';
 import { useAuth } from '../../contexts/AuthContext';
@@ -29,11 +30,17 @@ export default function LoginPage() {
   };
 
   return (
-    <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '100vh', background: '#f0f2f5' }}>
-      <Card style={{ width: 400, boxShadow: '0 2px 8px rgba(0,0,0,0.15)' }}>
-        <div style={{ textAlign: 'center', marginBottom: 24 }}>
-          <Title level={3}>🏭 Hệ thống Quản lý Kho</Title>
-          <Typography.Text type="secondary">Đăng nhập để tiếp tục</Typography.Text>
+    <div style={{
+      display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '100vh',
+      background: `radial-gradient(1200px 600px at 15% 10%, #16304A 0%, ${colors.sidebar} 55%)`,
+    }}>
+      <Card style={{ width: 400, borderRadius: 14, boxShadow: '0 24px 60px rgba(0,0,0,0.35)', border: 'none' }} styles={{ body: { padding: 32 } }}>
+        <div style={{ textAlign: 'center', marginBottom: 28 }}>
+          <div className="wms-brand-logo" style={{ width: 44, height: 44, fontSize: 22, borderRadius: 12, margin: '0 auto 14px' }}>
+            <HomeOutlined />
+          </div>
+          <Title level={3} style={{ margin: 0, fontWeight: 700 }}>WMS Workspace</Title>
+          <Typography.Text type="secondary">Đăng nhập hệ thống quản lý kho để tiếp tục</Typography.Text>
         </div>
         <Form onFinish={onFinish} size="large">
           <Form.Item name="usernameOrEmail" rules={[{ required: true, message: 'Nhập tên đăng nhập hoặc email' }]}>
