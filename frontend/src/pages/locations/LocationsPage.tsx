@@ -19,6 +19,15 @@ const LOCATION_TYPES: { value: LocationType; label: string; color: string; level
   { value: 'Bin', label: 'Bin (Ô chứa hàng)', color: 'green', level: 4 },
 ];
 
+/** Lấy thông báo lỗi dễ đọc từ response (ProblemDetails / ValidationProblemDetails). */
+function apiErrorMessage(err: any, fallback: string): string {
+  const data = err?.response?.data;
+  if (data?.errors) {
+    return Object.values(data.errors as Record<string, string[]>).flat().join(' ');
+  }
+  return data?.detail || data?.message || data?.title || fallback;
+}
+
 export default function LocationsPage() {
   const { hasPermission } = useAuth();
   const [warehouses, setWarehouses] = useState<WarehouseResponse[]>([]);
@@ -81,8 +90,8 @@ export default function LocationsPage() {
     const typeInt = typeObj ? typeObj.level : 1;
     try {
       await locationsApi.create(selectedWarehouseId, {
-        segmentCode: values.segmentCode,
-        name: values.name,
+        segmentCode: values.segmentCode.trim(),
+        name: values.name.trim(),
         type: typeInt,
         parentId: values.parentId || undefined,
         description: values.description,
@@ -92,7 +101,7 @@ export default function LocationsPage() {
       form.resetFields();
       fetchLocations();
     } catch (err: any) {
-      message.error(err.response?.data?.message || 'Không thể tạo vị trí kho');
+      message.error(apiErrorMessage(err, 'Không thể tạo vị trí kho'));
     }
   };
 
@@ -103,7 +112,7 @@ export default function LocationsPage() {
       message.success('Đã xóa vị trí kho');
       fetchLocations();
     } catch (err: any) {
-      message.error(err.response?.data?.message || 'Không thể xóa vị trí (có thể đang có hàng tồn)');
+      message.error(apiErrorMessage(err, 'Không thể xóa vị trí (có thể đang có hàng tồn)'));
     }
   };
 
@@ -116,7 +125,7 @@ export default function LocationsPage() {
       message.success(`Đã cập nhật vị trí ${r.code}`);
       fetchLocations();
     } catch (err: any) {
-      message.error(err.response?.data?.message || err.response?.data?.detail || 'Cập nhật thất bại');
+      message.error(apiErrorMessage(err, 'Cập nhật thất bại'));
       throw err;
     }
   };
@@ -301,7 +310,15 @@ export default function LocationsPage() {
           <Form.Item
             name="segmentCode"
             label="Mã phân đoạn (Segment Code)"
-            rules={[{ required: true, message: 'Vui lòng nhập mã phân đoạn' }]}
+            rules={[
+              { required: true, whitespace: true, message: 'Vui lòng nhập mã phân đoạn' },
+              { max: 10, message: 'Mã phân đoạn tối đa 10 ký tự' },
+              {
+                pattern: /^[A-Za-z0-9][A-Za-z0-9._]*$/,
+                message: 'Chỉ dùng chữ không dấu, số, "." hoặc "_" (không dấu cách, không dấu "-")',
+              },
+            ]}
+            normalize={(v?: string) => v?.trim()}
           >
             <Input placeholder="VD: A, 01, S1, B1" />
           </Form.Item>
@@ -309,12 +326,15 @@ export default function LocationsPage() {
           <Form.Item
             name="name"
             label="Tên hiển thị vị trí"
-            rules={[{ required: true, message: 'Vui lòng nhập tên vị trí' }]}
+            rules={[
+              { required: true, whitespace: true, message: 'Vui lòng nhập tên vị trí' },
+              { max: 200, message: 'Tên vị trí tối đa 200 ký tự' },
+            ]}
           >
             <Input placeholder="VD: Khu vực thực phẩm, Kệ tầng 2..." />
           </Form.Item>
 
-          <Form.Item name="description" label="Ghi chú thêm">
+          <Form.Item name="description" label="Ghi chú thêm" rules={[{ max: 500, message: 'Ghi chú tối đa 500 ký tự' }]}>
             <Input.TextArea rows={2} placeholder="Mô tả sức chứa, ghi chú đặc thù..." />
           </Form.Item>
         </Form>
